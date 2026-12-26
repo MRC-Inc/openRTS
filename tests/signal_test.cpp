@@ -1,5 +1,6 @@
 // Signals: the RTS script compiler (text assembly as RTS writes it), the VM
 // rules, and the signal system on a synthetic track with a train.
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -858,8 +859,8 @@ SCRIPT TestRepeater
 // both ways at one place, as Uspensk's depot signals stand: the white
 // marker of the other way (way 0, items 0-1 and 4-5) first in TrItemRefs,
 // then the shunting signal (way 1, items 2-3 and 6-7). The first mast at
-// 600 m, the second at 637 m.
-std::unique_ptr<simulation::TrackNetwork> two_way_track() {
+// 600 m, the second at 637 m. `types`: the items' signal types, TestHead where empty.
+std::unique_ptr<simulation::TrackNetwork> two_way_track(const std::array<std::string, 8>& types = {}) {
     std::string placements;
     for (int i = 0; i < 3; ++i) placements += "1 0 0 0 0 1 1 00 0 0 0 0 " + std::to_string(i * 500.0) + " 0 0 0 ";
     std::string refs, items;
@@ -868,7 +869,7 @@ std::unique_ptr<simulation::TrackNetwork> two_way_track() {
         const std::string way = i % 4 < 2 ? "0" : "1";
         refs += "TrItemRef ( " + std::to_string(i) + " ) ";
         items += "SignalItem ( TrItemId ( " + std::to_string(i) + " ) TrItemSData ( " + at + " 00000002 ) TrItemRData ( 0 0 " + at +
-                 " 0 0 ) TrSignalType ( 00000000 " + way + " 0 TestHead ) )\n";
+                 " 0 0 ) TrSignalType ( 00000000 " + way + " 0 " + (types[static_cast<std::size_t>(i)].empty() ? "TestHead" : types[static_cast<std::size_t>(i)]) + " ) )\n";
     }
     const std::string database = "SIMISA@@@@@@@@@@JINX0T0t______\nTrackDB ( Serial ( 1 ) TrackNodes ( 3\n"
                                  "TrackNode ( 1 TrVectorNode ( TrVectorSections ( 3 " + placements + ") TrItemRefs ( 8 " + refs +
@@ -971,6 +972,140 @@ void test_signal_names() {
     auto both = names;
     both[0] = "Н";
     check(simulation::signal_object_name(system, 0, both) == "М26 / Н", "a mast named both ways: both names");
+}
+
+// Shunting signals the dispatcher's way (testers 2026-12-26, Kuban). A white
+// and blue one's script reads no `enabled`: closed, it lit white by itself
+// where the switches led to a signal at red. And a shunting white held on a
+// mast went to a head that draws its RESTRICTING "White" by its red lens.
+void test_shunting_lights() {
+    using simulation::UnitMode;
+    auto network = two_way_track({"", "", "ExitRed", "ExitWhite", "", "", "Small", "Small"});
+    check(network != nullptr, "the shunting signals' track builds");
+    if (!network) return;
+    const std::string config_text = R"(SIMISA@@@@@@@@@@JINX0G0t______
+LightsTab ( 5
+	LightsTabEntry ( "White Light" colour ( 255 215 243 255 ) )
+	LightsTabEntry ( "Blue Light" colour ( 255 40 60 255 ) )
+	LightsTabEntry ( "Red Light" colour ( 255 255 20 28 ) )
+	LightsTabEntry ( "Yellow Light" colour ( 255 255 142 13 ) )
+	LightsTabEntry ( "No Light" colour ( 0 0 0 0 ) )
+)
+SignalTypes ( 3
+	SignalType ( "Small"
+		SignalFnType ( INFO )
+		SignalLights ( 2
+			SignalLight ( 0 "White Light" Position ( 0 1 0 ) Radius ( 0.1 ) )
+			SignalLight ( 1 "Blue Light" Position ( 0 0.7 0 ) Radius ( 0.1 ) )
+		)
+		SignalDrawStates ( 2
+			SignalDrawState ( 0 "Blue" DrawLights ( 1 DrawLight ( 1 ) ) )
+			SignalDrawState ( 1 "White" DrawLights ( 1 DrawLight ( 0 ) ) )
+		)
+		SignalAspects ( 2
+			SignalAspect ( STOP_AND_PROCEED "Blue" )
+			SignalAspect ( RESTRICTING "White" )
+		)
+	)
+	SignalType ( "ExitRed"
+		SignalFnType ( NORMAL )
+		SignalLights ( 2
+			SignalLight ( 0 "Yellow Light" Position ( 0 3 0 ) Radius ( 0.1 ) )
+			SignalLight ( 1 "Red Light" Position ( 0 2.7 0 ) Radius ( 0.1 ) )
+		)
+		SignalDrawStates ( 2
+			SignalDrawState ( 0 "Red" DrawLights ( 1 DrawLight ( 1 ) ) )
+			SignalDrawState ( 1 "White" DrawLights ( 1 DrawLight ( 1 ) ) )
+		)
+		SignalAspects ( 2
+			SignalAspect ( STOP_AND_PROCEED "Red" )
+			SignalAspect ( RESTRICTING "White" )
+		)
+	)
+	SignalType ( "ExitWhite"
+		SignalFnType ( NORMAL )
+		SignalLights ( 2
+			SignalLight ( 0 "Red Light" Position ( 0 2.7 0 ) Radius ( 0.1 ) )
+			SignalLight ( 1 "White Light" Position ( 0 2.4 0 ) Radius ( 0.1 ) )
+		)
+		SignalDrawStates ( 2
+			SignalDrawState ( 0 "Red" DrawLights ( 1 DrawLight ( 0 ) ) )
+			SignalDrawState ( 1 "White" DrawLights ( 1 DrawLight ( 1 ) ) )
+		)
+		SignalAspects ( 2
+			SignalAspect ( STOP_AND_PROCEED "Red" )
+			SignalAspect ( RESTRICTING "White" )
+		)
+	)
+)
+SignalShapes ( 2
+	SignalShape ( "small.s" "Small" SignalSubObjs ( 1 SignalSubObj ( 0 "HEAD" "Head" SigSubType ( SIGNAL_HEAD ) SigSubSType ( "Small" ) ) ) )
+	SignalShape ( "exit.s" "Exit" SignalSubObjs ( 2
+		SignalSubObj ( 0 "HEAD1" "Head" SigSubType ( SIGNAL_HEAD ) SigSubSType ( "ExitRed" ) )
+		SignalSubObj ( 1 "HEAD2" "Head" SigSubType ( SIGNAL_HEAD ) SigSubSType ( "ExitWhite" ) )
+	) )
+)
+ScriptFiles ( ScriptFile ( sigscr.dat ) )
+)";
+    std::string scripts_text = "  header line padding for the 32-character start of the search\n";
+    for (const auto* const name : {"Small", "ExitRed", "ExitWhite"})
+        scripts_text += std::string("SCRIPT ") + name + R"(
+	extern float def_draw_state ();
+	extern float state;
+	extern float draw_state;
+	extern float enabled;
+	state = SIGASP_)" + (std::string(name) == "Small" ? "RESTRICTING" : "STOP_AND_PROCEED") + R"(;
+	draw_state = def_draw_state (state);
+
+)";
+    auto config = std::make_shared<formats::SignalConfig>(formats::parse_signal_config(config_text));
+    check(config->ok(), "the shunting signals' sigcfg: " + config->error);
+    auto scripts = std::make_shared<formats::SignalScriptFile>(formats::compile_signal_scripts(scripts_text, config.get()));
+    bool compiled = scripts->scripts.size() == 3;
+    std::string why;
+    for (const auto& script : scripts->scripts) {
+        compiled = compiled && script.ok();
+        why += script.error;
+    }
+    check(compiled, "the shunting signals' scripts compile: " + why);
+    if (!compiled) return;
+    std::vector<formats::WorldObjectPlacement> signals;
+    formats::WorldObjectPlacement exit{.kind = formats::WorldObjectKind::signal, .uid = 0, .shape_file = "exit.s"};
+    exit.signal_units.push_back({.sub_object = 0, .track_item = 2});
+    exit.signal_units.push_back({.sub_object = 1, .track_item = 3});
+    formats::WorldObjectPlacement small{.kind = formats::WorldObjectKind::signal, .uid = 1, .shape_file = "small.s"};
+    small.signal_units.push_back({.sub_object = 0, .track_item = 6});
+    signals.push_back(exit);
+    signals.push_back(small);
+    simulation::SignalSystem system(*network, config, scripts, signals);
+    system.set_dispatched(true);
+    const auto exit_unit = system.unit_of_item(2), small_unit = system.unit_of_item(6);
+    check(system.heads().size() == 3 && exit_unit && small_unit && system.unit_heads(*exit_unit).size() == 2, "a mast of two heads and a shunting signal");
+    if (system.heads().size() != 3 || !exit_unit || !small_unit || system.unit_heads(*exit_unit).size() != 2) return;
+    const auto lit = [&](const std::uint32_t head) {
+        const auto lights = simulation::head_lights(system.heads()[head], *config);
+        return lights.size() == 1 ? std::optional(lights.front().colour) : std::nullopt;
+    };
+    const auto small_head = system.unit_heads(*small_unit).front();
+    check(lit(small_head) == simulation::LightColour::blue && system.unit_aspect(*small_unit) == SignalAspect::stop_and_proceed,
+          "a shunting signal nobody opened is blue, whatever its script gives");
+    system.set_full_evaluation(true);
+    for (int i = 0; i < 3; ++i) system.update({}, simulation::train_step);
+    check(lit(small_head) == simulation::LightColour::blue, "and stays so, run again");
+    system.hold_aspect(*small_unit, SignalAspect::restricting, false);
+    system.update({}, simulation::train_step);
+    check(lit(small_head) == simulation::LightColour::white && system.unit_aspect(*small_unit) == SignalAspect::restricting, "a shunting route opens it: white");
+    system.set_unit_mode(*small_unit, UnitMode::manual);
+    check(lit(small_head) == simulation::LightColour::blue, "the route cancelled: blue at once");
+    system.update({}, simulation::train_step);
+    check(lit(small_head) == simulation::LightColour::blue, "and after a step");
+    system.set_unit_mode(*small_unit, UnitMode::open);
+    check(lit(small_head) == simulation::LightColour::white, "open, it shows what its script gives");
+
+    const auto red = system.unit_heads(*exit_unit)[0], white = system.unit_heads(*exit_unit)[1];
+    check(system.heads()[red].type->display_name != system.heads()[white].type->display_name && lit(red) == simulation::LightColour::red, "the mast closed: red");
+    system.hold_aspect(*exit_unit, SignalAspect::restricting, false);
+    check(!lit(red) && lit(white) == simulation::LightColour::white, "a shunting route from the mast: the head with the white lens lights it, the other is dark");
 }
 
 // Uspensk (content, when installed): the depot of Успенская-II, where М26
@@ -1468,6 +1603,7 @@ int main(int argc, char* argv[]) {
     test_hold_on_the_set_way();
     test_manual_repeater();
     test_signal_names();
+    test_shunting_lights();
     test_head_lights();
     test_invitation_lamps();
     // With an installation (openrts.content.signal_names): Uspensk's names,

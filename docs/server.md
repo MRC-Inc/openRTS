@@ -1128,7 +1128,23 @@ draw it.
   2026-12-12, Uspensk's Богурово, a train received on track 1). So a
   repeater also lights when the dispatcher opens its signal alone. Here
   openRTS leaves `rts_server.exe`'s way, which runs no manual unit; a
-  manual train or shunting signal still holds what its one run gave.
+  manual train signal still holds what its one run gave.
+- **A closed shunting signal is never white (2026-12-26).** The scripts of
+  the white and blue ones (`T_Small_WBW`, `T_Head_WBW`, `T_Tunnel_WB` and
+  their like) do not read `enabled`: they give RESTRICTING, the white,
+  wherever the switches lead to a signal at red. So on Kuban such a signal
+  lit by itself with the switches thrown and stayed white after its route
+  was cancelled (testers). A manual unit whose lenses make it a shunting
+  signal (a white one with a red or a blue, no yellow or green) now shows
+  its closing aspect there: STOP_AND_PROCEED, or STOP where the type has no
+  other. Held white by a route or a dispatcher, or open, it is as before.
+  `rts_server.exe` shows what the script gave at the one run.
+- **The shunting white goes to a white lens (2026-12-26).** RESTRICTING held
+  on a mast of several heads lights the one of the way the switches are set
+  (below, the heads' links), but first of those that draw it by a white
+  lens, when the mast has one. Some of Kuban's exit heads have an aspect
+  RESTRICTING named "White" that lights their red lens, and one of them was
+  picked: the console said white, the mast was red (testers).
 - `0x460C`'s field `+96` is the head's `enabled`, so it carries the unit's
   mode (0 manual, 1 open, 2 automatic block), as the RTS server sends it.
 - **Consoles** (Legacy, `0x4500`; taken when `ServerOptions::consoles` is

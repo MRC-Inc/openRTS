@@ -149,6 +149,7 @@ struct SignalSystem::Impl {
         std::vector<char> held;    // an aspect is held on it (hold_aspect), till its next mode
         std::vector<std::optional<UnitDefaults>> defaults;
         std::vector<int> lowest;   // +2: the lowest function of its heads
+        std::vector<char> shunting; // shunting_signal() of its heads
         // [0] the unit itself, then the units ahead of its first head as
         // the junctions stand (its next signal +48 and theirs, 0x40D1D8).
         std::vector<std::vector<ChainNode>> chains;
@@ -1404,6 +1405,26 @@ float lens_size(const formats::SignalType& type, const formats::SignalConfig& co
     return size;
 }
 
+// Does a head of the type show this aspect by a white lens, no coloured one lit with it? `mast`: the
+// lenses' size of its mast, for a head of white lamps alone.
+bool lights_white(const formats::SignalType& type, const int aspect, const float mast, const formats::SignalConfig& config) {
+    const int draw = aspect_entry(type, aspect).first;
+    const auto state = std::find_if(type.draw_states.begin(), type.draw_states.end(), [&](const auto& s) { return static_cast<int>(s.index) == draw; });
+    if (state == type.draw_states.end()) return false;
+    float size = lens_size(type, config);
+    if (size <= 0.0f) size = mast;
+    bool white = false;
+    for (const auto& lit : state->lights)
+        for (const auto& light : type.lights) {
+            if (light.index != lit.light) continue;
+            const auto colour = lamp_colour(light, config);
+            if (!colour || *colour == LightColour::other) continue;
+            if (*colour != LightColour::white) return false;
+            white = white || light.radius >= 0.5f * size;
+        }
+    return white;
+}
+
 // The same of a mast: the largest of its heads'.
 float lens_size(const std::span<const formats::SignalType* const> types, const formats::SignalConfig& config) {
     float size = 0.0f;
@@ -1598,6 +1619,8 @@ void SignalSystem::run_unit(const std::uint32_t unit, const bool step) {
         chain[k].mode = 0.0f;
     }
     const auto enabled = static_cast<float>(static_cast<int>(d.mode[unit]));
+    const bool closed = d.mode[unit] == UnitMode::manual && d.shunting[unit] != 0;
+    constexpr int white_aspect = static_cast<int>(formats::SignalAspect::restricting);
     int best = 0;
     for (const auto h : d.heads[unit]) {
         auto& head = heads_[h];
@@ -1605,6 +1628,21 @@ void SignalSystem::run_unit(const std::uint32_t unit, const bool step) {
         impl.stale[h] = run_head(impl, heads_, h, &chain, 0, *config_, walker);
         impl.dirty[h] = 0;
         ++stats_.free_runs;
+        // A closed shunting signal shows its closing aspect, never the white: the scripts of the white and
+        // blue ones (T_Small_WBW and its like) do not read `enabled`, they turn white wherever the switches
+        // lead to a signal at red, set by nobody (testers 2026-12-26: Kuban's Староминская-Тимашевская,
+        // М10 and М6 white after a cancel, М8 with the switches thrown). rts_server.exe keeps what the one
+        // run gave.
+        if (closed && head.type && static_cast<int>(static_cast<std::int64_t>(head.state)) == white_aspect) {
+            for (const auto aspect : {formats::SignalAspect::stop_and_proceed, formats::SignalAspect::stop}) {
+                if (!type_has(*head.type, static_cast<int>(aspect))) continue;
+                const auto [draw, speed] = aspect_entry(*head.type, static_cast<int>(aspect));
+                head.state = static_cast<float>(static_cast<int>(aspect));
+                head.draw_state = static_cast<float>(draw);
+                head.speed = speed;
+                break;
+            }
+        }
         // 0x40CBB4 also counts a type shown as normal (flag 0x100); 0x40CD40 not.
         if (head.type && (static_cast<int>(head.type->function) == d.lowest[unit] ||
                           (step && impl.shown_as_normal.contains(head.type->name)))) {
@@ -1720,14 +1758,20 @@ void SignalSystem::set_dispatched(const bool on) {
     d.held.assign(n, char{0});
     d.defaults.assign(n, std::nullopt);
     d.lowest.assign(n, 5);
+    d.shunting.assign(n, char{0});
     d.rerun.assign(n, char{1});
     d.changed.assign(n, char{0});
     d.changed_before.assign(n, char{0});
     d.closed.clear();
+    std::vector<const formats::SignalType*> types;
     for (std::uint32_t u = 0; u < n; ++u) {
+        types.clear();
         for (const auto h : d.heads[u]) {
-            if (heads_[h].type) d.lowest[u] = (std::min)(d.lowest[u], static_cast<int>(heads_[h].type->function));
+            if (!heads_[h].type) continue;
+            d.lowest[u] = (std::min)(d.lowest[u], static_cast<int>(heads_[h].type->function));
+            types.push_back(heads_[h].type);
         }
+        d.shunting[u] = shunting_signal(types, *config_) ? 1 : 0;
     }
     impl.trains.clear();
     impl.passes.clear();
@@ -1993,6 +2037,20 @@ void SignalSystem::hold_aspect(const std::uint32_t unit, const formats::SignalAs
     // Until 2026-12-06 the first that had it, whatever its way: on
     // Pavlovsk's station signals a shunting order's white went to a head of
     // another way, dark or red (testers).
+    // A shunting white goes to a head that lights a white lens for it, when the mast has one: Kuban's exit
+    // signals have heads whose RESTRICTING is drawn "White" and lights their red lens, and one of those,
+    // its way set, was picked: red on the track, white on the console (testers 2026-12-26: Ч3, ЧII, ЧIV of
+    // Староминская-Тимашевская, НМI and НМII of Краснодар-1).
+    bool by_lens = false;
+    std::vector<const formats::SignalType*> types;
+    for (const auto h : d.heads[unit]) types.push_back(heads_[h].type);
+    const float mast = lens_size(types, *config_);
+    const auto white_lit = [&](const formats::SignalType& type) { return lights_white(type, wanted, mast, *config_); };
+    if (wanted == static_cast<int>(formats::SignalAspect::restricting))
+        for (const auto h : d.heads[unit]) {
+            const auto* type = heads_[h].type;
+            by_lens = by_lens || (type && static_cast<int>(type->function) == d.lowest[unit] && type_has(*type, wanted) && white_lit(*type));
+        }
     const Walker walker{*impl_->network, heads_, impl_->node_heads, impl_->occupancy, impl_->visited, impl_->step};
     std::optional<std::uint32_t> chosen, first, on_way;
     int chosen_links = -1, way_links = -1;
@@ -2005,7 +2063,7 @@ void SignalSystem::hold_aspect(const std::uint32_t unit, const formats::SignalAs
             on_way = h;
             way_links = links;
         }
-        if (!type_has(*head.type, wanted)) continue;
+        if (!type_has(*head.type, wanted) || (by_lens && !white_lit(*head.type))) continue;
         if (!first) first = h;
         if (set <= 0) continue;
         if (links > chosen_links) {
