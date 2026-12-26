@@ -24,6 +24,12 @@ std::string world_file_name(const std::int32_t tile_x, const std::int32_t tile_z
     return name;
 }
 
+// How far the digits stand off the plate's point. It is the plate's face on some shapes only: the Russian
+// kilometre posts' plates stand out of it by 6.3 mm on one side (T_TrackSign_Milepost_Regional) and by
+// 10 mm on both (T_TrackSign_Milepost_Moscow), and 4 mm left those digits inside the plate (testers
+// 2026-12-26: Kuban's posts with one side blank).
+constexpr float digits_off = 0.016f;
+
 } // namespace
 
 std::vector<PostDigitVertex> post_digit_quads(const std::string& text, const std::array<float, 4>& sign, const std::array<float, 3>& size) {
@@ -39,7 +45,7 @@ std::vector<PostDigitVertex> post_digit_quads(const std::string& text, const std
     const glm::vec3 facing{-std::sin(a), 0.0f, -std::cos(a)};
     const glm::vec3 up{0.0f, 1.0f, 0.0f};
     const glm::vec3 right = glm::cross(up, -facing);
-    const glm::vec3 centre = glm::vec3{sign[0], sign[1] + size[2], sign[2]} + facing * 0.004f;
+    const glm::vec3 centre = glm::vec3{sign[0], sign[1] + size[2], sign[2]} + facing * digits_off;
     const float width = advance * static_cast<float>(digits.size());
     for (std::size_t i = 0; i < digits.size(); ++i) {
         const int d = digits[i] - '0';
