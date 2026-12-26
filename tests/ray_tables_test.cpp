@@ -138,6 +138,7 @@ Lost round_of(const WGPUDevice device, const WGPUQueue queue, const WGPUBindGrou
 } // namespace
 
 int main() {
+    renderer::software_ray_queries() = true; // the build server has no other
     auto created = renderer::create_wgpu_device(renderer::GraphicsBackend::automatic);
     if (!created.ok() || !renderer::ray_queries()) {
         std::cout << "ray tables: no ray queries here, skipped\n";

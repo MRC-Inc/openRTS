@@ -107,6 +107,7 @@ WGPUBuffer buffer_with(const WGPUDevice device, const WGPUQueue queue, const WGP
 int main(int argc, char** argv) {
     const std::string api = argc > 1 ? argv[1] : "vulkan";
     const auto backend = renderer::parse_graphics_backend(api);
+    renderer::software_ray_queries() = true; // the build server has no other
     auto created = renderer::create_wgpu_device(backend ? *backend : renderer::GraphicsBackend::automatic);
     if (!created.ok()) {
         std::cout << "ray hit (" << api << "): no GPU here (" << created.error << "), skipped\n";

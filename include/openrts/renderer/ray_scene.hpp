@@ -34,6 +34,16 @@ inline bool& ray_queries() {
     return on;
 }
 
+// Ray queries on a software adapter too (the CPU drawing). Off: rays are far
+// too slow there, and Windows' older software Direct3D 12 divides by zero
+// building a scene with nothing in it, which the first frame does even with
+// the rays off (the build server, 2026-12-26; not 10.0.26100.10248's). The
+// rays' own tests, whose scenes are not empty, set it before the device.
+inline bool& software_ray_queries() {
+    static bool on = false;
+    return on;
+}
+
 // The setting this frame: shadows by rays (SceneEffectSettings::ray_shadows,
 // taken by SceneEffects::begin_frame).
 inline bool& ray_shadows_wanted() {

@@ -340,6 +340,10 @@ default, on in the Watt-burning preset.
 `OPENRTS_RAY_SHADOWS=0`: off for one run (a check beside the maps).
 `OPENRTS_NO_RAY_QUERY=1`: the device made without ray queries (what they
 cost, a driver's trouble with them ruled out); no ray effects then.
+Without a video card or its driver the CPU draws, by Windows' software
+Direct3D 12: no ray queries there either (since 2026-12-26). They are far
+too slow for it, and its older versions fall on the first frame's empty
+scene, rays on or off.
 
 Checked on 2026-11-27 (RTX 4070 Ti SUPER, Direct3D 12, 1280 x 720): on
 Kuban beside a ВЛ80с at 15:00 and 19:00 the catenary's wires, the posts and
