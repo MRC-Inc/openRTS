@@ -445,6 +445,9 @@ std::vector<std::string> StreamedModelAsset::dependency_keys() const {
     for (const auto& texture : textures) {
         for (const auto& candidate : texture.candidates) keys.push_back(candidate.key());
     }
+    for (const auto& each : night) {
+        for (const auto& candidate : each.texture.candidates) keys.push_back(candidate.key());
+    }
     return keys;
 }
 
@@ -453,6 +456,7 @@ std::vector<std::string> alternative_texture_folders(const std::uint32_t flags, 
     const bool snowing = variant.weather == rts::Weather::snow;
     const auto season = variant.season;
     const bool snow = season == rts::Season::winter || (season != rts::Season::summer && snowing);
+    const bool night = variant.night && !variant.night_over_day;
     switch (flags) {
     case 0:
         return {};
@@ -465,17 +469,23 @@ std::vector<std::string> alternative_texture_folders(const std::uint32_t flags, 
         }
         return {};
     case 0x100: // night
-        return variant.night ? std::vector<std::string>{"NIGHT"} : std::vector<std::string>{};
+        return night ? std::vector<std::string>{"NIGHT"} : std::vector<std::string>{};
     case 0x101: // night, else snow
-        if (variant.night) return {"NIGHT"};
+        if (night) return {"NIGHT"};
         return snow ? std::vector<std::string>{"SNOW"} : std::vector<std::string>{};
     default: // any other value: snow
         return snow ? std::vector<std::string>{"SNOW"} : std::vector<std::string>{};
     }
 }
 
+bool night_over_day(const std::uint32_t flags, const TextureVariant& variant) {
+    return variant.night && variant.night_over_day && (flags == 0x100 || flags == 0x101);
+}
+
 std::vector<std::string> texture_variant_key(const std::uint32_t flags, const TextureVariant& variant) {
-    return alternative_texture_folders(flags, variant);
+    auto key = alternative_texture_folders(flags, variant);
+    if (night_over_day(flags, variant)) key.emplace_back("NIGHT over the day's");
+    return key;
 }
 
 namespace {
@@ -691,6 +701,28 @@ StreamedModelAsset load_model_asset_unguarded(const core::Vfs& vfs,
 
     result.texture_key = texture_variant_key(result.model.description.alternative_texture, variant);
 
+    // The images' NIGHT pictures beside the day's.
+    const bool over_day = night_over_day(result.model.description.alternative_texture, variant);
+    const auto add_night = [&](const std::string& name, const std::string& file, const std::vector<core::VirtualPath>& candidates) {
+        if (!over_day) return;
+        NightPicture night;
+        std::vector<core::VirtualPath> files;
+        for (const auto& candidate : candidates) {
+            const auto folder = candidate.parent().resolve(std::string_view("NIGHT"));
+            if (auto at = folder ? folder->resolve(candidate.filename()) : std::nullopt) files.push_back(std::move(*at));
+        }
+        // None there: the day's alone (its candidates kept for the hot reload).
+        if (std::any_of(files.begin(), files.end(), [&](const auto& at) { return assets::exists(vfs, at); })) {
+            night.texture = resolve_texture(vfs, file, std::move(files), {}, cache);
+            night.texture.image_name = name;
+            const auto& day = result.textures.back().image;
+            if (day && night.texture.image) night.glow = night_glow(*day, *night.texture.image);
+        } else {
+            night.texture.image_name = name;
+            night.texture.candidates = std::move(files);
+        }
+        result.night.push_back(std::move(night));
+    };
     result.textures.reserve(result.model.images.size());
     for (std::size_t index = 0; index < result.model.images.size(); ++index) {
         const auto& name = result.model.images[index];
@@ -717,12 +749,15 @@ StreamedModelAsset load_model_asset_unguarded(const core::Vfs& vfs,
             for (auto& candidate : shape_texture_candidates(geometry, wanted, texture_directories)) {
                 if (std::find(candidates.begin(), candidates.end(), candidate) == candidates.end()) candidates.push_back(std::move(candidate));
             }
-            auto texture = resolve_texture(vfs, wanted, std::move(candidates), folders, cache);
+            auto texture = resolve_texture(vfs, wanted, candidates, folders, cache);
             texture.image_name = name;
             result.textures.push_back(std::move(texture));
+            add_night(name, wanted, candidates);
             continue;
         }
-        result.textures.push_back(resolve_texture(vfs, name, shape_texture_candidates(shape, name, texture_directories), folders, cache));
+        const auto candidates = shape_texture_candidates(shape, name, texture_directories);
+        result.textures.push_back(resolve_texture(vfs, name, candidates, folders, cache));
+        add_night(name, name, candidates);
     }
     // openRTS's materials (PBR stage 4).
     load_model_materials(vfs, result, cache);

@@ -117,7 +117,8 @@ struct MaterialUniform {
     float surface[4];
     // openRTS's material (PBR stage 4, formats/material.hpp): the base
     // colour's factor (linear), the emission (rgb: factor times strength,
-    // linear; w 1: an emissive map), the maps (x the occlusion map's
+    // linear; w 1: an emissive map, 2: the night's picture, x how dark its
+    // walls are, night_glow.hpp), the maps (x the occlusion map's
     // strength, y the normal map's, z 1: an ORM map, w 1: a normal map with
     // tangents).
     float base_color[4];
@@ -1247,6 +1248,7 @@ struct RenderModel::Impl {
         glm::vec3 local_half{-1.0f};
         std::uint32_t image = UINT32_MAX; // the shape image it samples
         std::uint32_t slot{};             // its MaterialUniform slot (draws[] in the shaders)
+        bool night_unlit = false;         // drawn unlit as a night texture is (night_texture_material)
         // openRTS's material (PBR stage 4): with one, its surface, factors and
         // maps (stand-ins without); without one, RTS's by the light material.
         bool has_material = false;
@@ -1407,6 +1409,9 @@ struct RenderModel::Impl {
     // At night a shape with the night bit (ESD_Alternative_Texture 0x100) is
     // drawn unlit, all of it (rts1.exe 0x4B042C).
     bool night_unlit = false;
+    // The NIGHT pictures laid over the day's, or drawn instead (TextureVariant::
+    // night_over_day), by image: those a draw needs.
+    std::vector<std::shared_ptr<const GpuTexture>> night_textures;
     std::vector<formats::ShapeLight> lights;
     std::optional<formats::PickupDescription> pickup;
     std::vector<ModelPrimitive> primitives;
@@ -2634,12 +2639,12 @@ void ModelRenderer::prepare_textures(StreamedModelAsset& asset) const {
     auto& impl = *impl_;
     if (!impl.bc_textures) return;
     const auto compression = texture_compression();
-    for (auto& texture : asset.textures) {
-        if (!texture.source_path || !texture.image || !texture.image->blocks.empty()) continue;
+    const auto prepare = [&](StreamedTextureAsset& texture) {
+        if (!texture.source_path || !texture.image || !texture.image->blocks.empty()) return;
         const auto key = texture.source_path->key();
         {
             const std::lock_guard lock(impl.shared_mutex);
-            if (const auto it = impl.texture_cache.find(key); it != impl.texture_cache.end() && !it->second.expired()) continue;
+            if (const auto it = impl.texture_cache.find(key); it != impl.texture_cache.end() && !it->second.expired()) return;
         }
         // At the size upload_at would give it (its levels and the file's
         // blocks with it): this model's own, the loaded one is shared.
@@ -2654,14 +2659,16 @@ void ModelRenderer::prepare_textures(StreamedModelAsset& asset) const {
             levels = compressed_levels(image.width, image.height, image.pixels, image.mips, BlockFormat::bc7,
                                        compression == TextureCompression::disk);
         }
-        if (!own && !levels) continue;
+        if (!own && !levels) return;
         if (!own) own = *texture.image;
         if (levels) {
             own->blocks = std::move(*levels);
             own->block_format = BlockFormat::bc7;
         }
         texture.image = std::make_shared<const formats::AceRgbaImage>(std::move(*own));
-    }
+    };
+    for (auto& texture : asset.textures) prepare(texture);
+    for (auto& night : asset.night) prepare(night.texture);
 }
 
 TextureAvailability ModelRenderer::Impl::texture_for(const StreamedTextureAsset& asset,
@@ -2813,6 +2820,13 @@ thread_local ModelRenderer::MakingSplit making_split;
 double ms_since(const std::chrono::steady_clock::time_point from) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
 }
+// Drawn unlit by its own shader or light material (model/experimental.wgsl:
+// shaders 1, 3 and 6, FullBright).
+[[nodiscard]] bool unlit_by_itself(const rts::PrimitiveMaterial& material) {
+    const auto shader = material.shader_uniform;
+    return shader == rts::NamedShader::tex || shader == rts::NamedShader::blend_a_tex || shader == rts::NamedShader::add_a_tex
+        || material.light_material == -8;
+}
 } // namespace
 
 void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedModelAsset& asset) {
@@ -2870,8 +2884,8 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
     std::vector<WGPUTextureView> views; // per kept draw
     std::vector<const formats::AceRgbaImage*> drawn_images; // per kept draw: its texture's pixels (none: not known)
     // Mipmap levels built for a cut-out's image without them (not from an
-    // ACE), by its index: formats::mip_cut_factors; for a cab's (cab_view).
-    std::unordered_map<std::uint32_t, std::vector<std::vector<std::uint8_t>>> built_mips;
+    // ACE), by its picture: formats::mip_cut_factors; for a cab's (cab_view).
+    std::unordered_map<const StreamedTextureAsset*, std::vector<std::vector<std::uint8_t>>> built_mips;
     for (const auto& range : model.draws) {
         if (range.material >= model.materials.size()) continue;
         const auto& state = model.materials[range.material];
@@ -2921,6 +2935,8 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
         auto view = primitive_texture(gpu, state);
         if (!view) continue;
         if (const auto* drawn = state.drawn_texture()) draw.image = drawn->image;
+        // The picture it is drawn with, its texels read below.
+        const StreamedTextureAsset* picture = draw.image < asset.textures.size() ? &asset.textures[draw.image] : nullptr;
         // Its cut-off and how it casts the ray shadows (formats::shadow_caster):
         // RTS's, or openRTS's material's.
         const auto fixed = rts::apply_material(draw.material);
@@ -2934,10 +2950,41 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
         draw.alpha = formats::drawn_alpha(full ? own_material : nullptr,
                                           {.alpha_test = fixed.alpha_test, .blend = fixed.blend, .depth_write = draw.material.depth_write});
         const bool cuts = draw.alpha.alpha_test || draw.alpha.blend;
+        // The night's laid over it (renderer/night_glow.hpp), what shines of
+        // it given beside the light. A surface unlit by itself (a lamp's
+        // glow), or one seen at night alone (a lamp's halo: the day's picture
+        // clear all over it), has the night's instead, unlit, as RTS.
+        const NightPicture* shining = nullptr;
+        draw.night_unlit = gpu.night_unlit;
+        if (picture && picture->image && draw.image < asset.night.size() && asset.night[draw.image].texture.image) {
+            const auto& night = asset.night[draw.image];
+            const auto seen = [&](const formats::AceRgbaImage& image) {
+                constexpr std::uint8_t barely = 13; // 5 %
+                std::vector<float> uvs;
+                for (auto index = range.first_index; index < end; ++index) {
+                    const auto vertex = model.indices[index];
+                    if (vertex >= model.vertices.size()) return 1.0f;
+                    uvs.push_back(model.vertices[vertex].uv[0]);
+                    uvs.push_back(model.vertices[vertex].uv[1]);
+                }
+                return formats::kept_inside(uvs, image.width, image.height, image.pixels, barely);
+            };
+            const bool instead = unlit_by_itself(draw.material)
+                || (cuts && seen(*picture->image) < 0.02f && seen(*night.texture.image) >= 0.02f);
+            auto& texture = gpu.night_textures[draw.image];
+            if (!texture && (instead || (full && night.glow.shines))) (void)texture_for(night.texture, texture);
+            if (texture && instead) {
+                view = texture->view;
+                picture = &night.texture;
+                draw.night_unlit = true;
+            } else if (texture && night.glow.shines) {
+                shining = &night;
+            }
+        }
         const auto texels_from = std::chrono::steady_clock::now();
         std::uint8_t max_alpha = 255;
-        if (draw.image < asset.textures.size() && asset.textures[draw.image].image && cuts) {
-            const auto& pixels = asset.textures[draw.image].image->pixels;
+        if (picture && picture->image && cuts) {
+            const auto& pixels = picture->image->pixels;
             max_alpha = 0;
             for (std::size_t p = 3; p < pixels.size() && max_alpha < 255; p += 4) max_alpha = (std::max)(max_alpha, pixels[p]);
         }
@@ -2950,8 +2997,8 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
         draw.ray_cutoff = formats::cutoff_byte(caster.cutoff);
         draw.alpha_cutoff = cuts ? caster.cutoff : 0.0f;
         // How much of it is opaque (the ray scene's cut-outs, build_ray_scene).
-        if (draw.image < asset.textures.size() && asset.textures[draw.image].image && asset.textures[draw.image].image->width > 0) {
-            const auto& image = *asset.textures[draw.image].image;
+        if (picture && picture->image && picture->image->width > 0) {
+            const auto& image = *picture->image;
             std::uint32_t triangles = 0, opaque = 0;
             // Opaque all over: every triangle at its middle and towards its
             // corners and edges' middles. Its middle alone took a tree's
@@ -3025,7 +3072,7 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
                     const auto cut_from = std::chrono::steady_clock::now();
                     const std::vector<std::vector<std::uint8_t>>* levels = &image.mips;
                     if (levels->empty()) {
-                        auto& built = built_mips[draw.image];
+                        auto& built = built_mips[picture];
                         if (built.empty()) built = formats::build_rgba_mipmaps(image.width, image.height, image.pixels);
                         levels = &built;
                     }
@@ -3038,8 +3085,8 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
             if (draw.ray_kind == formats::ShadowCaster::Kind::mask && draw.opaque_all_over) draw.ray_kind = formats::ShadowCaster::Kind::solid;
             const bool transmits = draw.ray_kind == formats::ShadowCaster::Kind::transmission;
             if (ray_data && (draw.alpha.depth_write || transmits)
-                && (draw.ray_kind == formats::ShadowCaster::Kind::mask || transmits) && asset.textures[draw.image].source_path) {
-                const auto& key = asset.textures[draw.image].source_path->key();
+                && (draw.ray_kind == formats::ShadowCaster::Kind::mask || transmits) && picture->source_path) {
+                const auto& key = picture->source_path->key();
                 auto& rays = detail::RayScene::get();
                 if (const auto layer = transmits ? rays.alpha_layer(device, key, image.width, image.height, image.pixels.data())
                                                  : rays.mask_layer(device, key, draw.ray_cutoff, image.width, image.height, image.pixels.data())) {
@@ -3055,7 +3102,7 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
                         }
                         const double n = static_cast<double>(image.pixels.size() / 4);
                         std::printf("ray cut-out %s kind %d shader %d alpha_test %d blend %d cutoff %d share %.2f texels >0.3 %.2f >=0.9 %.2f some %.2f partial %.2f kept inside %.2f lit as solid %d\n",
-                                    asset.textures[draw.image].source_path->key().c_str(), static_cast<int>(draw.ray_kind), static_cast<int>(draw.material.shader),
+                                    picture->source_path->key().c_str(), static_cast<int>(draw.ray_kind), static_cast<int>(draw.material.shader),
                                     draw.alpha.alpha_test ? 1 : 0, draw.alpha.blend ? 1 : 0, draw.ray_cutoff, draw.opaque_share, over03 / n, over09 / n,
                                     some / n, partial / n, draw.kept_inside, draw.lit_as_solid ? 1 : 0);
                     }
@@ -3118,6 +3165,12 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
                 | (second(f.height) ? 1u << 11 : 0u) | (second(f.snow) ? 1u << 12 : 0u) | (second(f.mask) ? 1u << 13 : 0u);
             if (const auto base = map_view(m.base_color)) view = base;
         }
+        // What shines of the night's picture: its emission, unless its
+        // material has one (the shader's night_glow, w 2).
+        if (shining && !draw.emissive_view && glm::vec3{draw.emissive} == glm::vec3{0.0f}) {
+            draw.emissive_view = gpu.night_textures[draw.image]->view;
+            draw.emissive = {(std::max)(shining->glow.level * night_glow_margin, 1e-4f), 0.0f, 0.0f, 2.0f};
+        }
         // The benchmark's study of the cut-outs (benchmark_cutout_study): a
         // cut-out whose texture never goes below its cut-off at any mip:
         // every texel at 1.25 times the cut-off or more (the alpha-to-
@@ -3125,12 +3178,12 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
         // without a material of its own (its maps and factors), its far
         // levels not lowered (mip_cut).
         if (benchmark_cutout_study() && draw.alpha_cutoff > 0.0f) {
-            bool never = !draw.has_material && draw.image < asset.textures.size() && asset.textures[draw.image].image &&
-                         !asset.textures[draw.image].image->pixels.empty() &&
+            bool never = !draw.has_material && picture && picture->image &&
+                         !picture->image->pixels.empty() &&
                          std::all_of(draw.mip_cut.begin(), draw.mip_cut.end(), [](const std::uint8_t f) { return f == 255; });
             if (never) {
                 const int least = static_cast<int>(std::ceil(draw.alpha_cutoff * 1.25f * 255.0f));
-                const auto& pixels = asset.textures[draw.image].image->pixels;
+                const auto& pixels = picture->image->pixels;
                 for (std::size_t p = 3; p < pixels.size() && never; p += 4) never = pixels[p] >= least;
             }
             draw.never_cut = never;
@@ -3171,14 +3224,16 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
             if (const auto* base = own ? map_image(own->base_color) : nullptr) {
                 draw.hit_colour = mean_of(base->key, *base->image->image, cutoff);
                 draw.hit_known = true;
-            } else if (draw.image < asset.textures.size() && asset.textures[draw.image].image && asset.textures[draw.image].image->width > 0
-                       && asset.textures[draw.image].source_path) {
-                draw.hit_colour = mean_of(asset.textures[draw.image].source_path->key(), *asset.textures[draw.image].image, cutoff);
+            } else if (picture && picture->image && picture->image->width > 0
+                       && picture->source_path) {
+                draw.hit_colour = mean_of(picture->source_path->key(), *picture->image, cutoff);
                 draw.hit_known = true;
             }
             draw.hit_colour *= glm::vec3{draw.base_color};
             draw.hit_glow = glm::vec3{draw.emissive};
-            if (draw.emissive.w > 0.5f) {
+            if (draw.emissive.w > 1.5f) {
+                draw.hit_glow = shining->glow.mean;
+            } else if (draw.emissive.w > 0.5f) {
                 if (const auto* glow = own ? map_image(own->emissive) : nullptr) draw.hit_glow *= mean_of(glow->key, *glow->image->image, 0);
             }
         }
@@ -3194,8 +3249,8 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
         // Its texture's pixels as drawn (an openRTS material's base colour
         // map instead of the shape's image): where it shows through (mark_labels).
         const formats::AceRgbaImage* drawn_image = nullptr;
-        if (draw.image < asset.textures.size() && asset.textures[draw.image].image && asset.textures[draw.image].image->width > 0)
-            drawn_image = &*asset.textures[draw.image].image;
+        if (picture && picture->image && picture->image->width > 0)
+            drawn_image = &*picture->image;
         if (range.material < asset.materials.size() && !asset.materials[range.material].layers.empty()) {
             const auto base = asset.materials[range.material].base_color;
             if (map_view(base)) {
@@ -3232,7 +3287,7 @@ void ModelRenderer::Impl::create_draws(RenderModel::Impl& gpu, const StreamedMod
         const auto& draw = gpu.draws[i];
         // At night a shape with the night bit is drawn unlit (RTS 0x4B042C:
         // NamedShader 3): the Rostov backdrop's lit city, lit windows.
-        const auto uniform = material_uniform(draw, gpu.night_unlit ? night_texture_material : draw.material.light_material);
+        const auto uniform = material_uniform(draw, draw.night_unlit ? night_texture_material : draw.material.light_material);
         std::memcpy(materials.data() + i * material_stride, &uniform, sizeof(uniform));
     }
     gpu.slot_count = static_cast<std::uint32_t>(gpu.draws.size());
@@ -3733,6 +3788,7 @@ RenderModel ModelRenderer::create_model(StreamedModelAsset&& asset) {
     split_at = split_clock::now();
     gpu->textures.resize(model.images.size());
     gpu->availability.resize(model.images.size(), TextureAvailability::missing);
+    gpu->night_textures.resize(asset.night.size());
     for (std::size_t i = 0; i < model.images.size() && i < asset.textures.size(); ++i) {
         gpu->availability[i] = impl_->texture_for(asset.textures[i], gpu->textures[i]);
     }
@@ -4780,9 +4836,7 @@ void ModelRenderer::build_ray_scene() {
             std::vector<std::uint32_t> words;
             words.reserve(model.draws.size() * 4);
             for (const auto& draw : model.draws) {
-                const auto shader = draw.material.shader_uniform;
-                const bool unlit = shader == rts::NamedShader::tex || shader == rts::NamedShader::blend_a_tex ||
-                                   shader == rts::NamedShader::add_a_tex || draw.material.light_material == -8 || model.night_unlit;
+                const bool unlit = unlit_by_itself(draw.material) || draw.night_unlit;
                 const glm::vec3 albedo = unlit ? glm::vec3{0.0f} : glm::min(draw.hit_colour, glm::vec3{0.95f});
                 const glm::vec3 emission = (unlit ? draw.hit_colour : glm::vec3{0.0f}) + draw.hit_glow;
                 auto packed = detail::pack_hit_material(albedo, emission);

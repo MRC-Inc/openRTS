@@ -62,6 +62,15 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
     return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
 }
 
+// What shines of a night's picture laid over the day's (renderer/night_glow.hpp,
+// the same sums): its colour by the share of its light over what the day's
+// would be, darkened to its walls (`level`, the margin in it).
+fn night_glow(day: vec3<f32>, night: vec3<f32>, level: f32) -> vec3<f32> {
+    let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let light = dot(night, weights);
+    return night * clamp((light - dot(day, weights) * level - 0.004) / max(light, 1e-4), 0.0, 1.0);
+}
+
 fn to_display(c: vec3<f32>) -> vec3<f32> {
     return pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
 }
@@ -314,7 +323,9 @@ fn shade_model(input: VertexOut) -> vec4<f32> {
     // it kept both sets' coordinates and gradients in registers through
     // the lamps.
     var glow = draw.emissive.xyz;
-    if (!plain && draw.emissive.w > 0.5 && any(draw.emissive.xyz > vec3<f32>(0.0))) {
+    if (!plain && draw.emissive.w > 1.5) {
+        glow = night_glow(to_linear(own.xyz), to_linear(textureSampleGrad(emissive_texture, source_sampler, uv, uv_dx, uv_dy).xyz), draw.emissive.x);
+    } else if (!plain && draw.emissive.w > 0.5 && any(draw.emissive.xyz > vec3<f32>(0.0))) {
         let second = on_second_uv(10u);
         glow = glow * to_linear(textureSampleGrad(emissive_texture, source_sampler, select(uv, uv2, second), select(uv_dx, uv2_dx, second),
                                                   select(uv_dy, uv2_dy, second)).xyz);

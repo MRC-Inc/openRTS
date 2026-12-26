@@ -78,14 +78,16 @@ std::atomic<std::size_t> size_reloads_left{0};
 // texture's RGBA8 levels and the blocks kept beside them.
 std::uint64_t image_bytes(const StreamedModelAsset& asset) {
     std::uint64_t bytes = 0;
-    for (const auto& texture : asset.textures) {
-        if (!texture.image) continue;
+    const auto add = [&](const StreamedTextureAsset& texture) {
+        if (!texture.image) return;
         const auto& image = *texture.image;
         bytes += image.pixels.size();
         for (const auto& level : image.mips) bytes += level.size();
         for (const auto& level : image.bc1) bytes += level.size();
         for (const auto& level : image.blocks) bytes += level.size();
-    }
+    };
+    for (const auto& texture : asset.textures) add(texture);
+    for (const auto& night : asset.night) add(night.texture);
     return bytes;
 }
 
@@ -301,18 +303,20 @@ struct ModelLibrary::Impl {
         std::vector<std::shared_ptr<const void>> pinned; // new textures until models hold them
         std::unordered_set<std::string> uploaded;
         for (const auto& asset : batch.assets) {
-            for (const auto& texture : asset.textures) {
-                if (!texture.source_path || !batch.changed_keys.contains(texture.source_path->key())) continue;
-                if (!uploaded.insert(texture.source_path->key()).second) continue;
+            const auto upload = [&](const StreamedTextureAsset& texture) {
+                if (!texture.source_path || !batch.changed_keys.contains(texture.source_path->key())) return;
+                if (!uploaded.insert(texture.source_path->key()).second) return;
                 if (!texture.image) {
                     statistics.errors.push_back(ui::trf("%s: %s (previous kept)", texture.source_path->str().c_str(), texture.error.c_str()));
-                    continue;
+                    return;
                 }
                 if (auto handle = renderer.replace_texture(*texture.source_path, *texture.image)) {
                     pinned.push_back(std::move(handle));
                     ++statistics.reloaded_textures;
                 }
-            }
+            };
+            for (const auto& texture : asset.textures) upload(texture);
+            for (const auto& night : asset.night) upload(night.texture);
         }
 
         std::vector<std::pair<std::string, RenderModel>> next;

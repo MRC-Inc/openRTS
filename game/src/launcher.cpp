@@ -2648,9 +2648,17 @@ void Launcher::State::draw_graphics(const float height) {
             ImGui::EndDisabled();
             group_row(tr("Signal lights at the lens's size, far off a dot (not as in RTS)"), Load::none, Load::none);
             ImGui::Checkbox("##signal_lights", &g.signal_lights_real_size);
-            group_row(tr("Night textures of the models (as in RTS)"), Load::none, Load::none);
-            ImGui::Checkbox("##night_textures", &g.night_textures);
-            row_note(tr("(TEXTURES\\NIGHT: lit windows and lamps painted in; off: the day's textures at night, lit by the lamps)"));
+            group_row(tr("Night textures of the models"), Load::none, g.night_textures && g.night_over_day ? Load::negligible : Load::none);
+            {
+                const char* modes[] = {tr("Off: the day's textures"), tr("As in RTS: the whole building glows"),
+                                       tr("Only the windows and lamps glow (new renderer)")};
+                int mode = !g.night_textures ? 0 : g.night_over_day ? 2 : 1;
+                ImGui::SetNextItemWidth(-1.0f);
+                if (ImGui::Combo("##night_textures", &mode, modes, 3)) {
+                    g.night_textures = mode != 0;
+                    g.night_over_day = mode == 2;
+                }
+            }
             group_row(tr("Sharp cab screens: drawn at a higher resolution (not as in RTS)"), Load::negligible, Load::negligible);
             ImGui::Checkbox("##screen_supersampling", &g.screen_supersampling);
             group_row(tr("Smooth the compression blocks of the trains' textures (BC7, not as in RTS)"), Load::medium, Load::negligible);

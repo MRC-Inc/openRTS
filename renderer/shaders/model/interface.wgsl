@@ -346,7 +346,7 @@ struct Draw {
     lod_bias: f32,
     surface: vec4<f32>, // roughness, metallic, a dielectric's F0, specular factor (SurfaceMaterial)
     base_color: vec4<f32>, // openRTS's material: the base colour's factor (linear)
-    emissive: vec4<f32>,   // rgb the emission (linear), w 1: an emissive map
+    emissive: vec4<f32>,   // rgb the emission (linear), w 1: an emissive map, 2: the night's picture (night_glow; x its walls' level)
     maps: vec4<f32>,       // x the occlusion map's strength, y the normal map's, z 1: an ORM map, w 1: a normal map
     height: vec4<f32>,     // x the height map's depth (m), y 1: a height map, z the map's level the surface lies at
     extent: vec4<f32>,     // x the primitive's second largest extent (m), y 1: a snow map

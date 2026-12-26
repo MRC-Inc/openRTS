@@ -22,6 +22,7 @@ add_library(openrts_renderer STATIC
     src/sphere_cull.cpp
     src/model_assets.cpp
     src/model_materials.cpp
+    src/night_glow.cpp
     src/transfer_shape.cpp
     src/car_box_shape.cpp
     src/cargo_shape.cpp

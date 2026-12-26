@@ -889,7 +889,8 @@ medians):
 - The views 11 to 13 alike on both APIs: the ВЛ80с green, the ballast
   grey, the ground's normals up; one pixel in 14 400 not known. At night
   the buildings with night textures give the light of their textures'
-  mean, as the main pass draws them unlit.
+  mean, as the main pass draws them unlit (with `night_over_day`, since
+  2026-12-26, the mean of what shines alone).
 - The frame: the light kept in the world 0.39 ms more than the screen
   alone; the surfaces read, 0.08 ms less than not read (within the
   noise). The cache's own pass 15 to 20 % less with them (0.22 to 0.19

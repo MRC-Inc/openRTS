@@ -159,6 +159,15 @@ inline bool& night_textures() {
     return on;
 }
 
+// The experimental path's way with them: over the day's textures, only what
+// shines in them given (renderer/night_glow.hpp), the walls lit as the rest;
+// off: instead of the day's and unlit, all of the shape, as RTS. Read each
+// frame, with night_textures() on.
+inline bool& night_over_day() {
+    static bool on = false;
+    return on;
+}
+
 // The experimental path's lamp shadows: a scenery lamp (ESD_Light_Sources)
 // throws no shadow of the model it belongs to (its own pole, head and
 // glass; it still lights them). Some shapes have the light's place inside

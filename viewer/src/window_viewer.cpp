@@ -1059,6 +1059,7 @@ struct PanelState {
     bool native_sky = true;   // openRTS's own sky (atmosphere, volumetric clouds) instead of RTS's dome
     bool signal_lights_real_size = true; // signal lights at the lens's size however far (not RTS's far angle)
     bool night_textures = true;          // the models' NIGHT textures at night (as RTS)
+    bool night_over_day = false;         // over the day's, their lights alone (the experimental path)
     // The trains' DXT1 textures without the blocks' squares, kept in BC7
     // (renderer/bc7.hpp; openRTS's own; remembered as smooth_train_textures).
     bool smooth_train_textures = false;
@@ -1149,6 +1150,7 @@ void set_panel_graphics(PanelState& panel, const GraphicsSettings& g) {
     panel.world_draw_distance = g.world_draw_distance;
     panel.signal_lights_real_size = g.signal_lights_real_size;
     panel.night_textures = g.night_textures;
+    panel.night_over_day = g.night_over_day;
     panel.screen_supersampling = g.screen_supersampling;
     panel.reshade_depth = g.reshade_depth;
     panel.smooth_train_textures = g.smooth_train_textures;
@@ -1188,6 +1190,7 @@ void set_panel_graphics(PanelState& panel, const GraphicsSettings& g) {
     g.world_draw_distance = panel.world_draw_distance;
     g.signal_lights_real_size = panel.signal_lights_real_size;
     g.night_textures = panel.night_textures;
+    g.night_over_day = panel.night_over_day;
     g.screen_supersampling = panel.screen_supersampling;
     g.reshade_depth = panel.reshade_depth;
     g.smooth_train_textures = panel.smooth_train_textures;
@@ -2109,9 +2112,18 @@ private:
                 remember("native_water", panel.native_water ? "1" : "0");
             if (ImGui::Checkbox(tr("Signal lights at the lens's size, far off a dot (not as in RTS)"), &panel.signal_lights_real_size))
                 remember("signal_lights_real_size", panel.signal_lights_real_size ? "1" : "0");
-            if (ImGui::Checkbox(tr("Night textures of the models (as in RTS)"), &panel.night_textures))
-                remember("night_textures", panel.night_textures ? "1" : "0");
-            disabled_note(tr("(TEXTURES\\NIGHT: lit windows and lamps painted in; off: the day's textures at night, lit by the lamps)"));
+            {
+                const char* modes[] = {tr("Off: the day's textures"), tr("As in RTS: the whole building glows"),
+                                       tr("Only the windows and lamps glow (new renderer)")};
+                int mode = !panel.night_textures ? 0 : panel.night_over_day ? 2 : 1;
+                ImGui::SetNextItemWidth(360.0f);
+                if (ImGui::Combo(tr("Night textures of the models"), &mode, modes, 3)) {
+                    panel.night_textures = mode != 0;
+                    panel.night_over_day = mode == 2;
+                    remember("night_textures", panel.night_textures ? "1" : "0");
+                    remember("night_over_day", panel.night_over_day ? "1" : "0");
+                }
+            }
             if (ImGui::Checkbox(tr("Smooth the compression blocks of the trains' textures (BC7, not as in RTS)"), &panel.smooth_train_textures))
                 remember("smooth_train_textures", panel.smooth_train_textures ? "1" : "0");
             disabled_note(tr("(the DXT1 of cars and cabs: the squares of its 4x4 blocks smoothed where they meet, kept in BC7, twice the video memory of the trains; a train loaded after: the first time some seconds longer, then from the cache)"));
@@ -6234,6 +6246,7 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
         renderer::light_range() = panel.light_range;
         renderer::headlight_reach() = panel.headlight_reach;
         renderer::night_textures() = panel.night_textures;
+        renderer::night_over_day() = panel.night_over_day && renderer.shading_path() == renderer::ShadingPath::experimental;
         renderer::smooth_train_textures() = panel.smooth_train_textures;
         renderer::texture_compression() = static_cast<renderer::TextureCompression>(std::clamp(panel.compress_textures, 0, 2));
         {

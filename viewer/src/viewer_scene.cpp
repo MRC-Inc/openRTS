@@ -1458,6 +1458,7 @@ public:
         // Night, season and weather for the models' alternative textures
         // (TEXTURES\NIGHT, \WINTER, ...): RTS reloads them when night falls.
         const renderer::TextureVariant variant{.night = sky_state_ && sky_state_->night && renderer::night_textures(),
+                                               .night_over_day = renderer::night_over_day(),
                                                .season = clock.season,
                                                .weather = clock.weather};
         library_->set_texture_variant(variant);
