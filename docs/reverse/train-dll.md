@@ -626,11 +626,19 @@ without compliance and RTS refuses it too.
   - This is how one cab shape with two desks works (the VL60's
     `cabin.sd`: switches 0.. at one end, 100.. at the other, the same
     `AssignKey` at each, all `CHECKDISTANCEONPRESS` with `Radius` 2..4): a
-    key works the desk the driver is at. openRTS measures from his eye in
-    cab coordinates to the `.sd` `Position` as it is, as a click's pick
-    does (`0x528EA0`); PROBABLE that RTS takes the same point for a key.
-    Before 2026-11-08 a key worked every switch bound to it, both desks
-    at once.
+    key works the desk the driver is at. For a key RTS measures from the
+    engineer's own place in cab coordinates (`0x61D370`, his feet: seated,
+    his seat lowered by `Height` - `Height1`), not from the camera; a
+    click's pick measures from the camera (`0x528EA0`). openRTS measures
+    from his eye to the `.sd` `Position` as it is, and with the camera
+    outside (F3, the free camera, which RTS has not) from the eye he has at
+    his desk: where he sits or stands, or the desk he was at last, the
+    leading one at the start. Before 2026-11-08 a key worked every switch
+    bound to it, both desks at once; until 2026-12-26 it still did with the
+    camera outside (the EP20's H lit both ends, and G in the cab put out
+    one). `OPENRTS_TEST_CAB_KEYS=H@8,G@12` presses cab keys in an automated
+    run and logs their switches' states (with `OPENRTS_TEST_CAR_VIEW=5`,
+    from the F3 view).
 - **CONFIRMED `ParentObject ( id )`** of a cab object goes to
   `Activator +34` (the loaders at `0x516695`, `0x517291`, `0x517B9C`,
   `0x51894F`; -1 none). The cab update (`0x52586C`) gives a switch with

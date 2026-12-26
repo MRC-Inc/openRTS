@@ -382,7 +382,7 @@ start menu's "Information" tab and the game panel's "Controls".
 | RMB + mouse, WASD, Q/E, Shift | free camera |
 | F | free / orbit camera |
 | V | camera follows the train |
-| F3 | view from the first car (an orbit round it), again from the last, again back; the train is still driven with the cab keys |
+| F3 | view from the first car (an orbit round it), again from the last, again back; the train is still driven with the cab keys, of the desk the engineer is at |
 | Wheel / Ctrl+wheel | outside the cab: nearer and farther / zoom (the field of view; Ctrl+wheel in the cab too) |
 | Num+ / Num− | field of view narrower / wider, as RTS (15–90°) |
 | T | the track diagram (yellow lines; off by default, remembered) |

@@ -1891,8 +1891,12 @@ private:
     // `sway` off: on its springs at rest (the cab the player is in: RTS sways
     // the camera instead, 0x424488).
     [[nodiscard]] std::optional<BodyPose> body_pose(const Unit& unit, std::size_t i, bool sway = true) const;
-    // `eye` (scene) in the coordinates of the cab the engineer is in, if he is.
+    // Where the cab's keys are worked from, in the cab's coordinates: `eye`
+    // (the camera, scene) while he looks from the cab, else his place in it
+    // (Engineer::eye_in; the car view, the free camera). None: no 3-D cab.
     [[nodiscard]] std::optional<glm::vec3> eye_in_cab(const glm::vec3& eye) const;
+    // The first chair of the driven cab's leading desk (0 without one).
+    [[nodiscard]] std::size_t leading_chair() const;
     // The body's offset on its springs in the scene (times the sway slider).
     // A car's body on its springs, between the last two steps (render time).
     [[nodiscard]] BodyOffset body_sway(const Unit& unit, std::size_t i) const;

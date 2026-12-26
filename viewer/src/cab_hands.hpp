@@ -111,8 +111,8 @@ public:
     // VL60's) the one within the engineer's reach, as the keys have it
     // (LegacyCab's key_reaches). -1 none.
     [[nodiscard]] int with_role(CabRole role) const noexcept { return roles_[static_cast<std::size_t>(role)]; }
-    // The engineer's eye in the cab's coordinates (none: he looks from
-    // outside, the roles stay where they are).
+    // The engineer's eye in the cab's coordinates, wherever the camera is
+    // (none, without a 3-D cab: the roles stay where they are).
     void set_eye(const std::optional<glm::vec3>& eye);
     [[nodiscard]] int named(std::string_view name) const noexcept;
 

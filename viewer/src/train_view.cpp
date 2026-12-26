@@ -2747,6 +2747,7 @@ void TrainView::attach_cab(std::size_t player) {
         const auto& car = unit.cars[player];
         cab_ = make_cab(car);
         if (cab_) cab_car_ = player;
+        engineer_.take_chair(leading_chair());
     }
 }
 
@@ -3385,6 +3386,7 @@ void TrainView::change_cab(const std::size_t car) {
     engineer_car_ = car;
     // Walked in: the train's head waits till he sits down here (active_cab_rear).
     put_at_desk_ = false;
+    if (!engineer_.inside()) engineer_.take_chair(leading_chair());
     // The cab driven from before stays in its car with its doors.
     keep_cab(old, std::move(visit_cab_));
     if (!legacy_) {
@@ -8929,12 +8931,73 @@ simulation::RailCondition TrainView::rails_now() const noexcept {
 
 std::optional<glm::vec3> TrainView::eye_in_cab(const glm::vec3& eye) const {
     const auto* cab = engineer_cab();
-    if (!viewing_inside() || !cab || units_.empty() || engineer_car_ >= units_.front().cars.size()) return std::nullopt;
+    if (!cab || units_.empty() || engineer_car_ >= units_.front().cars.size()) return std::nullopt;
+    // Seen from outside (F3, the free camera) he is at his desk all the same.
+    // Until 2026-12-26 there was no eye then and a key worked every desk of
+    // the shape: the ЭП20's H lit both ends, and G in the cab put out one
+    // (testers).
+    if (!viewing_inside()) return engineer_.eye_in(*cab);
     const auto body = body_pose(units_.front(), engineer_car_, false);
     if (!body) return std::nullopt;
     const glm::mat4 to_cab = glm::inverse(cab_to_scene_ ? *cab_to_scene_ : body->transform * cab->placement());
     return glm::vec3{to_cab * glm::vec4{eye, 1.0f}};
 }
+
+namespace {
+
+// OPENRTS_TEST_CAB_KEYS=<key>@<s>[,<key>@<s>...] (automated runs): that key,
+// as an AssignKey names it (H, Shift+N), pressed that many seconds after the
+// train stands and let go 0.1 s later, from wherever the camera is then
+// (OPENRTS_TEST_CAR_VIEW); a second after the press the state of every
+// switch of the cab with that key, in the log.
+void test_cab_keys(const char* presses, const float elapsed, const LegacyCab& cab, std::vector<KeyEvent>& events) {
+    struct Press {
+        double at{};
+        std::string text;
+        CabKey key;
+        int done = 0; // 1 pressed, 2 let go, 3 told
+    };
+    static std::vector<Press> all = [presses] {
+        std::vector<Press> out;
+        for (std::string_view rest = presses; !rest.empty();) {
+            const auto comma = rest.find(',');
+            const std::string item(rest.substr(0, comma));
+            rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+            const auto at = item.find('@');
+            Press press;
+            press.at = at == std::string::npos ? 5.0 : std::atof(item.c_str() + at + 1);
+            press.text = item.substr(0, at);
+            press.key = parse_cab_key(press.text);
+            if (press.key.key != 0) out.push_back(std::move(press));
+        }
+        return out;
+    }();
+    static double clock = 0.0;
+    clock += elapsed;
+    for (auto& press : all) {
+        const bool down = press.done == 0;
+        if ((down && clock >= press.at) || (press.done == 1 && clock >= press.at + 0.1)) {
+            events.push_back({.key = press.key.key, .down = down, .shift = press.key.shift, .ctrl = press.key.ctrl});
+            ++press.done;
+        } else if (press.done == 2 && clock >= press.at + 1.0) {
+            ++press.done;
+            const auto* sd = cab.description();
+            const auto* out = cab.output_of();
+            if (!sd || !out) continue;
+            for (const auto& control : sd->switches) {
+                const bool its = std::any_of(control.keys.begin(), control.keys.end(), [&](const std::string& text) {
+                    const auto key = parse_cab_key(text);
+                    return key.key == press.key.key && key.shift == press.key.shift && key.ctrl == press.key.ctrl;
+                });
+                if (its && control.id < out->switches.size())
+                    std::fprintf(stderr, "[test] key %s at %.1f s: switch %u (%s) state %u\n", press.text.c_str(), press.at, control.id,
+                                 control.name.c_str(), out->switches[control.id].state);
+            }
+        }
+    }
+}
+
+} // namespace
 
 void TrainView::update(const SceneInput& given_input, ViewerCamera& camera, const float elapsed,
                        renderer::ModelLibrary& library, audio::AudioEngine* sound) {
@@ -9563,15 +9626,19 @@ void TrainView::update(const SceneInput& given_input, ViewerCamera& camera, cons
     } else {
         apply_handles(SceneInput{}); // a held handle position still springs back
     }
-    // Where the engineer's eye is in his cab: a key works a CHECKDISTANCEONPRESS
-    // switch within its Radius only (key_reaches: the desk he is at).
+    // Where the engineer's eye is in his cab, wherever the camera is: a key
+    // works a CHECKDISTANCEONPRESS switch within its Radius only
+    // (key_reaches: the desk he is at).
     const auto key_eye = eye_in_cab(camera.eye());
     // A key held works its switch again once per key delay (RTS's
     // config.ini KeyDelay, ms; 600 without it).
     key_clock_ += elapsed;
     std::vector<KeyEvent> keys;
+    std::vector<KeyEvent> pressed = input.keys;
+    if (static const char* presses = std::getenv("OPENRTS_TEST_CAB_KEYS"); presses && legacy_)
+        test_cab_keys(presses, elapsed, *legacy_, pressed);
     if (keys_live) {
-        keys = cab_key_repeat_.step(input.keys, key_clock_, rts_key_delay_);
+        keys = cab_key_repeat_.step(pressed, key_clock_, rts_key_delay_);
     } else {
         cab_key_repeat_.clear();
     }
@@ -10336,6 +10403,8 @@ void TrainView::update_engineer(const SceneInput& input, ViewerCamera& camera, c
         engineer_.set_door_ways(std::move(ways));
     }
     engineer_.update(*cab, controls, body->transform * cab->placement(), outdoors, elapsed, camera);
+    // His place in another car says nothing of his desk in the driven one.
+    if (engineer_car_ != cab_car_) engineer_.forget_place();
     carry_out(engineer_.take_event());
     if (engineer_.mode() == Engineer::Mode::on_car) {
         look_ = camera.forward();
@@ -10500,6 +10569,23 @@ void TrainView::enter_cab() {
     engineer_.put(*cab_, spot);
 }
 
+std::size_t TrainView::leading_chair() const {
+    // A locomotive with a cab at each end in one shape (the EP1M: chairs 0
+    // and 1 at the rear, 2 and 3 at the front; its DLLs make the front cab
+    // the working one) starts at the front, by the train's way (the car
+    // turned round in the train, the cab shape turned in its car). With all
+    // chairs at one end it is chair 0, as before.
+    std::size_t chair = 0;
+    if (cab_ && !units_.empty() && cab_car_ < units_.front().cars.size()) {
+        const auto& chairs = cab_->description().chairs;
+        const float way = (units_.front().cars[cab_car_].flipped ? -1.0f : 1.0f) * (cab_->turned() ? -1.0f : 1.0f);
+        for (std::size_t k = 1; k < chairs.size(); ++k) {
+            if (chairs[k].position[2] * way > chairs[chair].position[2] * way + 0.5f) chair = k;
+        }
+    }
+    return chair;
+}
+
 void TrainView::set_engineer(const bool on) {
     visit_cab_.reset();
     visit_requested_ = false;
@@ -10507,21 +10593,9 @@ void TrainView::set_engineer(const bool on) {
     engineer_car_ = cab_car_;
     hovered_.reset();
     if (on) {
-        // By the first chair of the leading cab: a locomotive with a cab at
-        // each end in one shape (the EP1M: chairs 0 and 1 at the rear, 2
-        // and 3 at the front; its DLLs make the front cab the working one)
-        // starts at the front, by the train's way (the car turned round in
-        // the train, the cab shape turned in its car). With all chairs at
-        // one end it is chair 0, as before. On foot by it, as RTS starts
+        // By the first chair of the leading cab. On foot by it, as RTS starts
         // him; Enter sits him down.
-        std::size_t chair = 0;
-        if (cab_ && !units_.empty() && cab_car_ < units_.front().cars.size()) {
-            const auto& chairs = cab_->description().chairs;
-            const float way = (units_.front().cars[cab_car_].flipped ? -1.0f : 1.0f) * (cab_->turned() ? -1.0f : 1.0f);
-            for (std::size_t k = 1; k < chairs.size(); ++k) {
-                if (chairs[k].position[2] * way > chairs[chair].position[2] * way + 0.5f) chair = k;
-            }
-        }
+        const std::size_t chair = leading_chair();
         if (cab_) {
             engineer_.stand_by(*cab_, chair);
         } else {

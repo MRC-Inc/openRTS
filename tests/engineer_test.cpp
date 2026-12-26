@@ -1286,6 +1286,53 @@ int main(int argc, char** argv) {
         std::printf("no rcLoco_M62-1397 here: its cab's doors not checked\n");
     }
 
+    // The ЭП20's one shape with two desks, the headlight's switches 25 and 225
+    // both on H and G (testers 2026-12-26: H seen from outside lit both ends):
+    // where the keys are worked from, in the cab and with a free camera.
+    if (const auto ep20 = formats::load_wagon(vfs, "mdd_EP20-068", "mdd_EP20-068", true); ep20.ok()) {
+        if (auto two = viewer::CabView::create(vfs, ep20, formats::wagon_path("mdd_EP20-068", "mdd_EP20-068", true))) {
+            const auto* front = two->description().find_switch(25u);
+            const auto* rear = two->description().find_switch(225u);
+            const auto& chairs = two->description().chairs;
+            check(front && rear && chairs.size() >= 3, "ЭП20: headlight switches 25 and 225, a chair at each desk");
+            if (front && rear && chairs.size() >= 3) {
+                const auto within = [](const formats::CabSwitch& s, const glm::vec3& eye) {
+                    const float x = eye.x - s.position[0], y = eye.y - s.position[1], z = eye.z - s.position[2];
+                    return std::sqrt(x * x + y * y + z * z) <= s.radius;
+                };
+                const auto desk_of = [&](const Engineer& man) {
+                    const glm::vec3 eye = man.eye_in(*two);
+                    return (within(*front, eye) ? 1 : 0) + (within(*rear, eye) ? 2 : 0);
+                };
+                const int at_first = chairs[0].position[2] * front->position[2] > 0.0f ? 1 : 2, at_other = 3 - at_first;
+                std::size_t other = 0;
+                while (other < chairs.size() && chairs[other].position[2] * chairs[0].position[2] > 0.0f) ++other;
+                check(other < chairs.size(), "ЭП20: chairs at both ends");
+                Engineer man;
+                man.configure("engineer.Height = 1.81\r\nengineer.Height1 = 0.81\r\n");
+                man.sit(0);
+                check(desk_of(man) == at_first, "ЭП20: seated at a desk, its headlight switch only within reach");
+                man.off();
+                check(desk_of(man) == at_first, "ЭП20: then a free camera, the same desk's");
+                man.take_chair(other);
+                check(desk_of(man) == at_other, "ЭП20: not been in the cab, the leading desk's");
+                // Over at the other desk, the chair last taken at the first one.
+                viewer::ViewerCamera camera;
+                const viewer::Outdoors none{.floor = [](const glm::vec3&) -> std::optional<float> { return -0.3f; },
+                                            .blocked = [](const glm::vec3&, const glm::vec3&) { return false; }};
+                man.sit(other);
+                man.update(*two, {}, glm::mat4{1.0f}, none, 1.0f / 60.0f, camera);
+                man.sit(0);
+                man.off();
+                check(desk_of(man) == at_other, "ЭП20: a free camera after the other desk, that desk's");
+            }
+        } else {
+            check(false, "ЭП20: its cab");
+        }
+    } else {
+        std::printf("no mdd_EP20-068 here: its two desks not checked\n");
+    }
+
     std::printf("%s\n", failures ? "FAILED" : "passed");
     // The ЧС2 (request 2026-11-26-3, "невозможно пройти по кузову"): its engine
     // room has no InteriorPlane, only two InteriorLedges along its sides
