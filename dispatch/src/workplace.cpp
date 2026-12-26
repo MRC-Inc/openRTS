@@ -2610,16 +2610,25 @@ struct Workplace::Impl {
                 paused = client->clock.paused;
             }
             tell_trains();
-            if (desk) {
-                desk->train_places.clear();
-                for (const auto& t : trainer.trains)
-                    if (t.at_mm != 0) desk->train_places[t.number] = t.at_mm;
-                desk->update();
-            }
+            place_trains();
+            if (desk) desk->update();
             if (line_desk) line_desk->update();
         }
         ring(time);
         carry_voice(time);
+    }
+
+    // Where each train is along the line: a real line's from its server's list, the simulator's from the trainer.
+    void place_trains() {
+        client->train_places.clear();
+        if (remote)
+            for (const auto& t : remote->trains())
+                if (t.at_mm) client->train_places[static_cast<sg::TrainId>(t.id)] = *t.at_mm;
+        for (const auto& t : trainer.trains) {
+            if (t.at_mm == 0) continue;
+            for (const auto& mark : client->state().trains)
+                if (mark.number == t.number) client->train_places[mark.id] = t.at_mm;
+        }
     }
 
     // What is known of each train besides the interlocking's mark, for its card: a real line's from

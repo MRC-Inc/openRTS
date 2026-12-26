@@ -1061,6 +1061,7 @@ template <class Ar> void fields(Ar& ar, Clock& k) {
     ar("tick", k.tick);
     ar("speed", k.speed, 1);
     ar("paused", k.paused);
+    ar("start_s", k.start_s, std::int64_t{-1});
 }
 template <class Ar> void fields(Ar& ar, wire::Person& p) {
     ar("user", p.user);

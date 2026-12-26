@@ -1195,7 +1195,7 @@ numbers if a big line asks for it.
 | 53 | `sig_digest` | s→c | every 5 s: the tick and the state's hash |
 | 54 | `sig_reply` | s→c | a `Reply` with reasons and the confirmation token, under the console's own number of the command |
 | 55 | `sig_journal` | s→c | a journal entry (commands, responsible ones, refusals, alarms) |
-| 56 | `sig_clock` | s→c | the tick, the speed, paused or not (sent when it changes) |
+| 56 | `sig_clock` | s→c | the tick, the speed, paused or not (sent when it changes); the clock at tick 0 when it was moved (`start_s`; an older console passes it by) |
 | 57 | `sig_preview` | s→c | candidates and what blocks them |
 | 58 | `sig_graph` | s→c | a train graph (ГИД) event |
 | 59 | `sig_voice` | s→c | the selector's lines as this console sees them (calls, who speaks; no audio) |
@@ -1213,7 +1213,7 @@ numbers if a big line asks for it.
 | 71 | `sig_act` | c→s | a trainer's action (a fault, a train, the rules, a bot) |
 | 72 | `sig_set_clock` | c→s | the trainer's time: speed, pause, single steps |
 | 73 | `sig_save` | c→s | a recording or a snapshot asked of the server |
-| 74 | `sig_trains` | s→c | a real route's line: its trains, whose they are and where; then what each is made of (length, mass, vehicles, axles, locomotive: for the train's card) and where its cars go to be loaded and unloaded |
+| 74 | `sig_trains` | s→c | a real route's line: its trains, whose they are and where; then what each is made of (length, mass, vehicles, axles, locomotive: for the train's card), where its cars go to be loaded and unloaded, and its place along the line |
 | 75 | `sig_train_number` | c→s | a ДНЦ's console: a train's number |
 | 76 | `sig_mark` | s→c | a mark of the train graph: new, changed or taken off |
 | 77 | `sig_mark_ask` | c→s | a mark to put (id 0), to end now (its id) or to take off (its id, `removed`) |
@@ -2830,7 +2830,15 @@ option nothing of the server changes (its messages, its saves, its tick).
   2. the `World`'s ticks, ten a second of the server's **game time**: the
      game's speed and its pause are the line's, no console runs this
      clock; at most 20 ticks a step, a long stop of the server is not run
-     after;
+     after. The clock on the consoles is the server's game time: it counts
+     by the ticks from `start_s`, and when the two part by a second (the
+     time set by a command, the console's slider or a mod; a speed the
+     ticks do not keep up with) `start_s` is moved and the consoles are
+     told (`sig_clock`). The timers go by the ticks and are not touched. The
+     marks already on the graph and the journal's lines are counted from the
+     same `start_s`, so after the time is set they show other times, with
+     the same spans between them. Until 2026-12-26 `start_s` stayed what it
+     was at the server's start;
   3. the game follows (the RTS adapter, below); the journal's lines go to
      the server's journal («централизация, Брюховецкая: …»).
 - *Switches.* The world starts with each switch where the game has it
@@ -2855,7 +2863,8 @@ option nothing of the server changes (its messages, its saves, its tick).
   station's signal the interlocking opens is opened the RTS way if its
   unit is manual and the dispatcher has not pinned an aspect: a train
   route's becomes `open` (its own scripts light it until a train passes
-  it), the shunting white holds RESTRICTING, the invitation
+  it), the shunting white holds RESTRICTING (on a head with a white lens
+  when the mast has one: `server.md`), the invitation
   STOP_AND_PROCEED. Closed by the interlocking, the unit goes back to
   manual. The automatic block's signals and units the route database
   leaves automatic are not touched. So what the console shows and what
@@ -4893,7 +4902,10 @@ and the login are what remains of this stage.
     лок.» in the list. The plates of several trains in one section stand
     side by side, left to right as the trains stand on the track (the
     trainer tells the console where each is; before, they were drawn one
-    over another at the section's middle). The interlocking sees them as an occupied section
+    over another at the section's middle). On a real route's line the server
+    tells it (`sig_trains`, `TrainExtent::at_mm`) since 2026-12-26: until
+    then the plates stood there in the order of the trains' numbers inside
+    the server. The ДНЦ's station tracks list them in that order too. The interlocking sees them as an occupied section
     like any train; the ГИД draws no thread for them, the automation sends
     them nowhere and no command is for them but «Убрать».
   - **A stop before what stands on the way** (rules 12). A train looks for

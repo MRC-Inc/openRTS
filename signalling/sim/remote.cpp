@@ -112,6 +112,7 @@ public:
             seen_ = changes->seq;
         } else if (const auto* clock = std::get_if<Clock>(&message)) {
             tick_ = clock->tick;
+            if (clock->start_s >= 0) hello_.start_s = clock->start_s;
         }
         queue_.push_back(std::move(message));
     }

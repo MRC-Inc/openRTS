@@ -205,6 +205,7 @@ void LineDesk::build() {
     else status.push_back({client_.link ? tr("Server: the link is up") : tr("Server: no link"), client_.link ? Tone::ok : Tone::error, false});
     status.push_back({tr("Role: DNC"), Tone::normal, false});
     if (!client_.mirror.valid) return;
+    const auto trains = client_.left_to_right();
     int dc = 0, dsp = 0, nobody = 0;
     for (std::size_t i = 0; i < in.stations.size(); ++i) {
         const auto& station = in.stations[i];
@@ -260,9 +261,9 @@ void LineDesk::build() {
             LineStationTrack track;
             track.name = t->number;
             track.main = !t->number.empty() && (t->number[0] == 'I' || t->number[0] == 'V' || t->number[0] == 'X');
-            for (const auto& mark : st.trains)
-                if (std::find(mark.sections.begin(), mark.sections.end(), t->section) != mark.sections.end())
-                    track.trains.push_back({mark.number, kind_of(mark.kind), mark.dir, ""});
+            for (const auto* mark : trains)
+                if (std::find(mark->sections.begin(), mark->sections.end(), t->section) != mark->sections.end())
+                    track.trains.push_back({mark->number, kind_of(mark->kind), mark->dir, ""});
             track.occupied = track.trains.empty() && st.sections[ix(t->section)].occupancy != sg::Occupancy::free;
             v.tracks.push_back(std::move(track));
         }

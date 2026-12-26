@@ -57,6 +57,9 @@ struct TrainExtent {
     bool standing = false;
     std::vector<std::uint32_t> edges; // the head's first
     bool certain = true;              // false: its sections become unknown
+    // Along the line (Node::at_mm): the middle of what it covers of its head's edge. Of the trains in one
+    // section the one further right has more. For the consoles; the World does not look at it.
+    std::int64_t at_mm = 0;
 };
 
 // What the field reports this tick besides the trains.

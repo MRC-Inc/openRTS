@@ -1209,7 +1209,9 @@ void Desk::build_state() {
             console.overlays.push_back(std::move(pill));
         }
     }
-    for (const auto& t : st.trains) {
+    // Left to right: the plates of several trains in one section are drawn side by side in this order.
+    for (const auto* mark : client_.left_to_right()) {
+        const auto& t = *mark;
         for (const auto id : t.sections) {
             const auto* drawn = drawn_as(id);
             if (!drawn) continue;
@@ -1222,13 +1224,6 @@ void Desk::build_state() {
             live.trains.push_back(std::move(tag));
             break;
         }
-    }
-    if (!train_places.empty()) {
-        const auto place = [&](const diagram::TrainTag& tag) {
-            const auto it = train_places.find(tag.number);
-            return it == train_places.end() ? std::int64_t{0} : it->second;
-        };
-        std::stable_sort(live.trains.begin(), live.trains.end(), [&](const diagram::TrainTag& a, const diagram::TrainTag& b) { return place(a) < place(b); });
     }
 
     // What is picked.

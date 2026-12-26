@@ -1283,6 +1283,15 @@ void test_occupancy() {
     const auto ahead = builder.extent(place(2400.0, 200.0, false)), back = builder.extent(place(2400.0, 200.0, true));
     check(back.dir == -1 && !back.edges.empty() && back.edges.front() == ahead.edges.back() && back.edges.back() == ahead.edges.front(),
           "occupancy: running rear first its head is its rear end and its direction the other");
+    // Several trains on one track: their places grow to the right, whichever way each runs, and those
+    // standing close up too (a locomotive and the cars it left: their heads at one point).
+    {
+        const auto behind = builder.extent(place(2300.0, 100.0, true)), left = builder.extent(place(2400.0, 100.0, false));
+        const auto right = builder.extent(place(2500.0, 100.0, true)), front = builder.extent(place(2560.0, 40.0, false));
+        check(behind.at_mm < left.at_mm && left.at_mm < right.at_mm && right.at_mm < front.at_mm,
+              "occupancy: trains on one track are placed in the order they stand");
+        check(std::llabs(right.at_mm - left.at_mm - 100000) <= 2000, "occupancy: and as far from each other as they are (" + std::to_string(right.at_mm - left.at_mm) + " mm)");
+    }
     sg::TrainPlace off;
     off.train = sg::TrainId{7};
     off.spans.push_back({999999, 0.0, 50.0, true});

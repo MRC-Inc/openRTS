@@ -22,6 +22,7 @@ namespace {
 
 constexpr int most_steps_a_call = 40;  // the time slows down rather than skip
 constexpr Tick trains_period = 10;     // the trainer's trains go out once a second
+constexpr int fastest = 10;            // the most a console may ask of a line the room itself steps
 
 Value parse(const std::string_view text, const char* what, std::string& error) {
     auto parsed = core::json5::parse(text);
@@ -237,8 +238,9 @@ std::string trains_text(const std::vector<LineTrain>& trains, const Infrastructu
                      canon::number(t.cars),
                      canon::number(t.engines),
                      canon::text(t.loco)};
-        // Where its cars go, when some do: an older console stops before it.
-        if (!t.works.empty()) {
+        // Where its cars go, when some do: an older console stops before it. And its place after them,
+        // the list empty when they go nowhere.
+        if (!t.works.empty() || t.at_mm) {
             Value works = canon::array();
             for (const auto& w : t.works) {
                 Value one = canon::array();
@@ -247,6 +249,7 @@ std::string trains_text(const std::vector<LineTrain>& trains, const Infrastructu
             }
             row.items.push_back(std::move(works));
         }
+        if (t.at_mm) row.items.push_back(canon::number(static_cast<double>(*t.at_mm)));
         list.items.push_back(std::move(row));
     }
     canon::put(v, "trains", std::move(list));
@@ -289,6 +292,7 @@ std::string trains_from(const std::string_view text, const Infrastructure& in, s
                                        .cars = static_cast<std::int32_t>(std::clamp<std::int64_t>(canon::integer(&one.items[3]), 0, 100000)),
                                        .by_hand = canon::flag(&one.items[4])});
                 }
+            if (row.items.size() >= 17 && row.items[16].is_number()) t.at_mm = canon::integer(&row.items[16]);
             trains.push_back(std::move(t));
         }
     out = std::move(trains);
@@ -466,6 +470,7 @@ struct Room::Impl {
         std::unique_ptr<LocalSession> session;
         std::map<std::uint64_t, std::uint64_t> asks; // the simulator's number of a command: the console's own
         std::optional<Clock> clock;                  // the last one sent
+        std::int64_t start_s = 0;                    // the clock at tick 0 as it was told last
         // The flow's limit (room.hpp).
         double allowance = flow_burst;        // messages it may send now
         std::uint32_t left = 0;               // left since the journal's last line about it
@@ -664,7 +669,7 @@ struct Room::Impl {
         answer.station = hello.station;
         for (const auto s : m.sections) answer.sections.push_back(line->sections[s].name);
         answer.settings = hello.settings;
-        answer.start_s = hello.start_s;
+        answer.start_s = m.start_s = hello.start_s;
         answer.simulator = true;
         answer.voice = options.voice;
         send(m, wire::Type::seated, wire::seated_text(answer, in()));
@@ -827,7 +832,7 @@ struct Room::Impl {
             if (kind == T::set_clock) {
                 wire::ClockAsk ask;
                 if (!wire::clock_ask_from(text, ask).empty()) return;
-                speed = std::clamp(ask.speed, 1, 10);
+                speed = std::clamp(ask.speed, 1, fastest);
                 paused = ask.paused;
                 steps += std::clamp(ask.steps, 0, 600);
                 return;
@@ -894,8 +899,12 @@ struct Room::Impl {
                     if (it == m->asks.end()) continue; // not asked through this seat
                     reply->command = it->second;
                     m->asks.erase(it); // a command has one reply
-                } else if (const auto* clock = std::get_if<Clock>(&message)) {
-                    if (m->clock && m->clock->tick == clock->tick && m->clock->speed == clock->speed && m->clock->paused == clock->paused) continue;
+                } else if (auto* clock = std::get_if<Clock>(&message)) {
+                    // The clock at tick 0 goes only when it is another.
+                    if (clock->start_s == m->start_s) clock->start_s = -1;
+                    else m->start_s = clock->start_s;
+                    if (clock->start_s < 0 && m->clock && m->clock->tick == clock->tick && m->clock->speed == clock->speed && m->clock->paused == clock->paused)
+                        continue;
                     m->clock = *clock;
                 }
                 wire::Type type{};
@@ -916,6 +925,7 @@ struct Room::Impl {
                     t.speed_kmh = 0;
                     t.section = SectionId::none;
                     t.dir = 0;
+                    t.at_mm.reset();
                 }
                 return list;
             };
@@ -1033,7 +1043,7 @@ void Room::receive(const std::uint32_t user, const std::uint32_t type, const std
 void Room::advance(const double seconds) {
     auto& m = *impl_;
     // The flow's limit goes by the line's time at its speed, and on while the line stands.
-    m.refill(std::clamp(seconds, 0.0, 0.5) * m.speed);
+    m.refill(std::clamp(seconds, 0.0, 0.5) * std::min(m.speed, fastest));
     if (!m.paused) m.carry += std::clamp(seconds, 0.0, 0.5) * m.speed * ticks_per_second;
     const int whole = std::min(static_cast<int>(m.carry), most_steps_a_call);
     m.carry -= whole;
@@ -1056,7 +1066,8 @@ bool Room::step_wanted() const noexcept {
 }
 
 void Room::set_clock(const int speed, const bool paused) {
-    impl_->speed = std::clamp(speed, 1, 10);
+    // A line stepped by its host only tells the consoles how fast the host's time goes.
+    impl_->speed = impl_->options.outside ? std::max(speed, 1) : std::clamp(speed, 1, fastest);
     impl_->paused = paused;
 }
 

@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -80,6 +81,7 @@ struct Client {
     std::vector<signalling::GraphEvent> graph;     // every one since the session began
     std::vector<signalling::GraphMark> marks;      // the graph's marks that stand
     std::vector<TrainFacts> facts;                 // by the workplace, once a frame (tell)
+    std::map<signalling::TrainId, std::int64_t> train_places; // by the workplace: where each is along the line; none: not known
     std::vector<TimetableTrain> timetable;         // by the workplace: the session's timetable; empty: the line has none here
     std::vector<TimetableAlarm> timetable_alarms;
     signalling::VoiceState voice;
@@ -96,6 +98,9 @@ struct Client {
     // Is the station this console's to command now?
     [[nodiscard]] bool commands(signalling::StationId station) const;
     [[nodiscard]] const TrainFacts* facts_of(const std::string& number) const;
+    // The state's trains as they stand, left to right (train_places); those not known where, after them in
+    // the state's order.
+    [[nodiscard]] std::vector<const signalling::TrainMark*> left_to_right() const;
     // The trains told of now; what was told of the others is kept as their last.
     void tell(std::vector<TrainFacts> now);
     // What the trains did, with the marks put by hand among it (graph_marks.hpp, with_hand_marks).

@@ -78,8 +78,11 @@ struct Digest {
 // The game clock: the tick now, and how the simulator's time runs.
 struct Clock {
     Tick tick = 0;
-    int speed = 1; // ×1, ×2, ×5, ×10
+    int speed = 1; // ×1, ×2, ×5, ×10; a real line's: the server's, up to its most
     bool paused = false;
+    // The clock at tick 0 when it is another than told before (Hello::start_s): the server's game time was
+    // set, or runs ahead of the ticks. -1: as it was. An older console passes it by.
+    std::int64_t start_s = -1;
 };
 
 struct Link {

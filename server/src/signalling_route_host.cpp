@@ -39,6 +39,7 @@ using ui::trf;
 
 namespace {
 
+constexpr double day_s = 86400.0;
 constexpr double tick_s = 0.1;        // the World's tick, of game time
 constexpr int ticks_a_step = 20;      // no more in one step of the server: a long step does not run the line after it
 constexpr std::uint32_t no_branch = 0xFFFFFFFFu;
@@ -265,7 +266,9 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             for (auto& row : trains)
                 if (row.id == static_cast<std::uint64_t>(e.train)) {
                     row.dir = e.dir;
-                    if (!e.edges.empty()) row.section = in.edges[e.edges.front()].section;
+                    if (e.edges.empty()) continue;
+                    row.section = in.edges[e.edges.front()].section;
+                    row.at_mm = e.at_mm;
                 }
         room->set_trains(trains);
         std::fill(edge_taken.begin(), edge_taken.end(), char{0});
@@ -769,13 +772,28 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             if (ticks >= t.again) ask_turn(t);
     }
 
+    // The line's clock is the server's game time. It counts by the ticks from `start_s`, so that moves
+    // when the time was set (a command, the console's slider, a mod) or went further than the ticks did
+    // (a speed the ticks do not keep up with, a long stop): the timers go by the ticks and stay as they
+    // are. Under a second nothing is moved. Until 2026-12-26 it was the time the server started with, and
+    // the consoles showed 12:00 after `time 18:30` (testers).
+    void follow_clock() {
+        const double now = static_cast<double>(start_s) + static_cast<double>(state().tick) * tick_s + pending_s;
+        const double off = std::remainder(game.time_of_day() - now, day_s); // the short way over midnight
+        if (std::abs(off) < 1.0) return;
+        constexpr auto day = static_cast<std::int64_t>(day_s);
+        start_s = ((start_s + std::llround(off)) % day + day) % day;
+        room->simulator().set_start_s(start_s);
+    }
+
     void step(const double real_seconds) {
         const auto began = std::chrono::steady_clock::now();
         if (!game.paused()) pending_s += real_seconds * static_cast<double>(game.clock_speed());
         // A long stop of the server (a debugger, a save) is not run after.
         pending_s = (std::min)(pending_s, tick_s * ticks_a_step);
         // The line's time is the game's: the consoles are told how it runs, none of them runs it.
-        room->set_clock(static_cast<int>(std::clamp(std::lround(game.clock_speed()), 1L, 10L)), game.paused());
+        room->set_clock(static_cast<int>((std::max)(std::lround(game.clock_speed()), 1L)), game.paused());
+        follow_clock();
         if (pending_s >= tick_s) {
             read_field();
             for (int n = 0; n < ticks_a_step && pending_s >= tick_s; ++n) {

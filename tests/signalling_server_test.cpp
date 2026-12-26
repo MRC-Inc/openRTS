@@ -9,6 +9,7 @@
 //   openrts_signalling_server_test <game folder> <route> [<stretch>]   the stretches' report (stretch_report)
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -483,6 +484,12 @@ void run(const std::filesystem::path& root) {
         check(line->route == "kuban_rts" && line->name == "Kuban_RTS" && line->infra->hash == in.hash,
               "it is Kuban's, the server's own graph (route «" + line->route + "», " + line->infra->hash + " and " + in.hash + ")");
         check(line->stations.size() == in.stations.size(), "with a diagram for every station (" + std::to_string(line->stations.size()) + ")");
+        // The nodes' places grow along the line: the order of the trains on one track goes by them. (A few of
+        // the ladders' switch sections have theirs from the other end of the station.)
+        const auto wrong = std::count_if(in.edges.begin(), in.edges.end(), [&](const sg::Edge& e) {
+            return e.section != sg::SectionId::none && in.at(e.section).kind != sg::SectionKind::switch_area && in.nodes[e.b].at_mm < in.nodes[e.a].at_mm;
+        });
+        check(wrong == 0, "along every track the place grows from an edge's a to its b (" + std::to_string(wrong) + " edges the other way)");
         check(!dsp.link.trainer_open(), "the trainer's menu is not the console's on a real line");
         check(dsp.link.trains().empty(), "no train on the server: the console's list is empty");
 
@@ -504,6 +511,7 @@ void run(const std::filesystem::path& root) {
             check(t->state == sg::sim::LineTrain::State::stands && t->section != sg::SectionId::none && t->dir == sig.dir,
                   "it stands on the approach, running the signal's way");
             check(t->who != sg::sim::LineTrain::Who::player, "and no player drives it");
+            check(t->at_mm.has_value(), "the list says where it is along the line");
             // What the train is made of, for its card: the game's own figures.
             check(t->length_m > 20 && t->mass_t > 20 && t->cars >= 1 && t->axles >= 4 * t->cars && t->engines >= 1 && t->engines <= t->cars && !t->loco.empty(),
                   "the list says what the train is made of: its length, mass, vehicles, axles and locomotive");
@@ -969,6 +977,35 @@ void run(const std::filesystem::path& root) {
         rig.run(1.0);
         check(host->world().state().tick == paused, "the game paused: the interlocking's time stands");
         game.set_paused(false);
+        // Its clock is the server's too: set at the server, run faster than the ticks go, over midnight. Until
+        // 2026-12-26 it stayed at the time the server had started with (testers).
+        const auto clock = [&] {
+            return static_cast<double>(host->room().simulator().start_s()) + static_cast<double>(host->world().state().tick) / sg::ticks_per_second;
+        };
+        const auto behind = [&] { return std::abs(std::remainder(game.time_of_day() - clock(), 86400.0)); };
+        game.set_time(18.5 * 3600.0);
+        const auto at_set = host->world().state().tick;
+        rig.run(1.0);
+        check(behind() < 1.5, "the time set at the server: the line's clock is it (" + sg::clock_text(host->world().state().tick, host->room().simulator().start_s()) + ")");
+        check(host->world().state().tick - at_set <= 11, "and no tick more was made for it");
+        check(host->command({"signalling"}).find("18:30:0") != std::string::npos, "the server's console says that time");
+        game.set_clock(60.0f, game.season());
+        double most = 0.0;
+        for (int i = 0; i < 10; ++i) {
+            rig.run(0.5);
+            most = std::max(most, behind());
+        }
+        check(most < 5.0, "at ×60 the clock keeps up with the server's (" + std::to_string(most) + " s off at most)");
+        check(host->room().speed() == 60, "and the consoles are told that speed");
+        game.set_clock(1.0f, game.season());
+        game.set_time(86398.0);
+        rig.run(4.0);
+        const auto start_s = host->room().simulator().start_s();
+        check(behind() < 1.5 && game.time_of_day() < 10.0 && start_s >= 0 && start_s < 86400, "over midnight they stay together");
+        check(sg::clock_text(host->world().state().tick, start_s).starts_with("00:00:0"), "00:00 and some seconds");
+        game.set_time(12.0 * 3600.0);
+        rig.run(0.5);
+        check(behind() < 1.5, "and back to noon");
     }
     {
         // A route past the first train signal (chain.hpp), at the server's console: only where the station's

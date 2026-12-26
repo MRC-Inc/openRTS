@@ -189,7 +189,9 @@ void LocalSession::poll(std::vector<Message>& out) {
     if (up_) tell_graph();
     for (auto& m : queue_) out.push_back(std::move(m));
     queue_.clear();
-    out.push_back(Clock{sim_.tick(), speed_, paused_});
+    // The clock's origin may move (Simulator::set_start_s): this session's hello goes with it.
+    hello_.start_s = sim_.start_s();
+    out.push_back(Clock{sim_.tick(), speed_, paused_, hello_.start_s});
 }
 
 // --- The selector

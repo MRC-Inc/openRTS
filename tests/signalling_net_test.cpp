@@ -406,6 +406,17 @@ void test_wire_texts(const std::shared_ptr<const sim::Line>& line) {
               "a command asked comes back the same: " + error);
         check(type == wire::Type::command && wire::type_name(static_cast<std::uint32_t>(type)) == "sig_command", "its type is the command's");
     }
+    // The clock: where it starts goes only when it is another, and an older server's says nothing of it.
+    {
+        const auto back = there_and_back(Clock{42, 60, false, 66600}, "the clock");
+        const auto* clock = std::get_if<Clock>(&back);
+        check(clock && clock->tick == 42 && clock->speed == 60 && !clock->paused && clock->start_s == 66600, "the clock comes back the same");
+        wire::Type type{};
+        std::string text;
+        check(wire::encode(Clock{42, 1, false}, in, type, text) && text.find("start") == std::string::npos, "its start is not written while it stays: " + text);
+        Message read;
+        check(wire::decode(type, text, in, read).empty() && std::get<Clock>(read).start_s == -1, "and reads as told nothing of");
+    }
     // A text that is not one: an error, in words.
     {
         Message m;
@@ -433,16 +444,23 @@ void test_wire_texts(const std::shared_ptr<const sim::Line>& line) {
         t.engines = 2;
         t.loco = "ВЛ80С-606";
         t.works = {{.action = 1, .name = "Карьер «Южный»", .tracks = "3–4", .cars = 57}, {.action = 0, .cars = 2, .by_hand = true}};
+        t.at_mm = -1250300;
         const std::string text = sim::trains_text({t}, in);
         std::vector<sim::LineTrain> back;
         check(sim::trains_from(text, in, back).empty() && back.size() == 1 && back[0] == t, "the line's trains: what a train is made of there and back");
+        auto nowhere = t;
+        nowhere.works.clear();
+        check(sim::trains_from(sim::trains_text({nowhere, t}, in), in, back).empty() && back.size() == 2 && back[0] == nowhere && back[1] == t,
+              "its place along the line comes after where its cars go, those going nowhere too");
+        nowhere.at_mm.reset();
+        check(sim::trains_from(sim::trains_text({nowhere}, in), in, back).empty() && back.size() == 1 && back[0] == nowhere, "no place known: none told");
         const std::string old = "{trains: [[7, \"2402\", 1, 1, \"Иванов\", 0, \"" + in.sections[0].key + "\", -1, 62]]}";
         check(sim::trains_from(old, in, back).empty() && back.size() == 1, "an older server's row is read");
         if (back.size() == 1)
             check(back[0].number == "2402" && back[0].speed_kmh == 62 && back[0].length_m == 0 && back[0].mass_t == 0 && back[0].axles == 0 && back[0].cars == 0 &&
                       back[0].loco.empty(),
                   "with nothing known of what the train is made of");
-        check(back.empty() || back[0].works.empty(), "nor where its cars go");
+        check(back.empty() || (back[0].works.empty() && !back[0].at_mm), "nor where its cars go, nor where it is along the line");
         // Those destinations asked and ordered from a console, and the server's answer.
         sim::DestinationAsk ask{.train = 7, .what = sim::DestinationAsk::What::send, .place = "Карьер п.3 (погр. \"щебня\")", .action = 1};
         sim::DestinationAsk asked;
@@ -674,6 +692,22 @@ void test_room(const std::shared_ptr<const sim::Line>& line) {
         a.link->set_clock(wire::ClockAsk{1, false, 0});
         rig.talk();
         check(!a.link->trainer().trains.empty(), "the trainer's trains are told");
+        // The clock moved by the host (a real line's: the server's game time was set): every seat's follows,
+        // the ticks run on.
+        const auto start_s = rig.room.simulator().start_s();
+        const auto shown = [](const Console& console) { return clock_text(console.clock.tick, console.link->session()->hello().start_s); };
+        check(a.link->session()->hello().start_s == start_s, "the clock starts as the seat was told");
+        rig.room.simulator().set_start_s(start_s + 7200);
+        rig.run(1);
+        check(a.link->session()->hello().start_s == start_s + 7200 && b.link->session()->hello().start_s == start_s + 7200 &&
+                  shown(a) == clock_text(rig.st().tick, start_s + 7200) && shown(b) == shown(a),
+              "the clock set two hours on: the consoles show it (" + shown(a) + ")");
+        const auto bytes = b.cable.bytes;
+        rig.run(1);
+        check(b.cable.bytes > bytes && b.clock.start_s == -1 && b.link->session()->hello().start_s == start_s + 7200, "told once, it stays");
+        rig.room.simulator().set_start_s(start_s);
+        rig.run(1);
+        check(a.link->session()->hello().start_s == start_s && shown(b) == clock_text(rig.st().tick, start_s), "and set back");
     }
     // A recording asked of the server reads here and plays to the same state.
     {

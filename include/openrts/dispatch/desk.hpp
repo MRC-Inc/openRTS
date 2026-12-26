@@ -85,9 +85,6 @@ public:
 
     Console console;
     bool hint_ends = true; // «Подсказывать концы маршрута» (the view's setting)
-    // Where each train is along the line, by its number (the trainer's; empty: not known): the plates
-    // of several trains in one section are drawn left to right in that order.
-    std::map<std::string, std::int64_t> train_places;
     // «Выезд за входной»: this instance waits for a consent this seat gives.
     [[nodiscard]] bool consent_asked(const signalling::RouteInstance& instance) const;
     bool real_line = false; // a real route's line: a station nobody holds keeps what was set, no automation is promised

@@ -5,6 +5,7 @@
 #include <openrts/signalling/graph_marks.hpp>
 
 #include <algorithm>
+#include <utility>
 #include <variant>
 
 namespace openrts::dispatch {
@@ -100,6 +101,18 @@ const std::vector<sg::GraphEvent>& Client::events() const {
         merged_stale_ = false;
     }
     return merged_;
+}
+
+std::vector<const sg::TrainMark*> Client::left_to_right() const {
+    std::vector<const sg::TrainMark*> out;
+    out.reserve(state().trains.size());
+    for (const auto& t : state().trains) out.push_back(&t);
+    const auto place = [&](const sg::TrainMark* t) {
+        const auto it = train_places.find(t->id);
+        return it == train_places.end() ? std::pair{1, std::int64_t{0}} : std::pair{0, it->second};
+    };
+    std::stable_sort(out.begin(), out.end(), [&](const sg::TrainMark* a, const sg::TrainMark* b) { return place(a) < place(b); });
+    return out;
 }
 
 std::string Client::time_text(const sg::Tick tick) const { return sg::clock_text(tick, session.hello().start_s); }

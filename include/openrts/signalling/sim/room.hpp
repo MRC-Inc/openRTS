@@ -113,6 +113,7 @@ struct LineTrain {
     std::int32_t engines = 0; // those of them with traction
     std::string loco;         // the leading one's name, as its file writes it
     std::vector<TrainWork> works; // where its cars go; none, or an older server's: empty
+    std::optional<std::int64_t> at_mm; // along the line (TrainExtent::at_mm); none: off its track, or an older server's
     friend bool operator==(const LineTrain&, const LineTrain&) = default;
 };
 [[nodiscard]] std::string trains_text(const std::vector<LineTrain>& trains, const Infrastructure& infra);
