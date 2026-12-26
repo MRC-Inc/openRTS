@@ -445,6 +445,13 @@ yellow, red, yellow), the wire's in `test_invitation_light` of
 shunting route released once its move has turned back and gone, changes
 none of them either: no move of theirs turns back on its way.
 
+### Rules 17 and these recordings
+
+Rules 17 free a signal for another route while the last one from it is
+still under its train. No recording asks for a route so: they end in their
+states of rules 16, hash for hash, and were not written again. The rule's
+own check is `test_used_route_frees_signal` in `tests/signalling_test.cpp`.
+
 ## Pictures of a moment
 
 For the documents and for a bug report a still picture of a recording's

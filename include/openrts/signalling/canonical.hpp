@@ -131,8 +131,15 @@ namespace openrts::signalling {
 // Also of rules 16 (2026-12-26): a shunting move that turned back at a signal
 // facing it on its route and has left by that signal lets the rest of the
 // route go (rules 1 to 15: it stayed locked until released artificially).
+// Rules 17 (2026-12-26): a route its train has used holds the sections and
+// switches it still has locked and no longer its signal: another route may be
+// set from the signal once what it runs over is free (rules 1 to 16: refused
+// as already set until the last section of the used one was released, so a
+// train standing short of its track's end kept its entry signal shut for the
+// other tracks). The same for a route being cancelled: the next one from its
+// signal waits for its sections, in the queue where there is one.
 inline constexpr int format_version = 3;
-inline constexpr int rules_version = 16;
+inline constexpr int rules_version = 17;
 
 [[nodiscard]] core::json5::Value state_value(const State& state, const Infrastructure& infra);
 // Empty on success, else what is wrong.

@@ -115,6 +115,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
     std::map<std::uint32_t, sg::SignalId> by_item;
     std::map<std::uint32_t, sg::SwitchId> by_junction;
     std::vector<char> edge_taken, section_taken;
+    std::vector<std::vector<std::pair<std::uint32_t, sg::RouteBinding::Span>>> edge_pieces; // by edge: the game's track under it
     std::vector<sg::SignalId> signals_changed;
 
     std::map<std::uint64_t, std::string> asked; // the server's console's commands not yet answered: what they were
@@ -127,6 +128,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         std::string label;                                           // «поезд 2001» / «маршрут № 3»
         std::vector<std::pair<std::uint64_t, sg::RouteId>> pending;  // the command, its route
         std::vector<sg::RouteInstanceId> instances;
+        std::vector<sg::RouteInstanceId> shared; // stood already when it was asked: another way's, a dispatcher's
     };
     std::map<std::uint32_t, WayAsked> ways;
     std::map<std::uint64_t, std::uint32_t> way_commands; // a route's command: its way
@@ -213,6 +215,10 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         find_unnamed();
         edge_taken.assign(in.edges.size(), 0);
         section_taken.assign(in.sections.size(), 0);
+        edge_pieces.assign(in.edges.size(), {});
+        for (const auto& [node, pieces] : line->binding.pieces)
+            for (const auto& p : pieces)
+                if (p.edge < edge_pieces.size()) edge_pieces[p.edge].emplace_back(node, p);
     }
 
     // A train signal without a name stands on some routes' ways: on Kuban the cab signal's board
@@ -545,6 +551,55 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         return inst.phase == sg::Phase::locked_preliminary || inst.phase == sg::Phase::locked_full || inst.phase == sg::Phase::throwing ||
                inst.phase == sg::Phase::open || inst.phase == sg::Phase::closed_by_train;
     }
+    // ... and a train coming to its signal will have it: no train has used it.
+    [[nodiscard]] static bool ahead_of(const sg::RouteInstance& inst) { return stands(inst) && inst.phase != sg::Phase::closed_by_train; }
+
+    [[nodiscard]] std::vector<Standing> standing_routes() const override {
+        const auto& in = infra();
+        const auto& st = state();
+        std::set<sg::RouteInstanceId> of_ways;
+        for (const auto& [_, way] : ways) of_ways.insert(way.instances.begin(), way.instances.end());
+        std::vector<Standing> out;
+        for (const auto& inst : st.routes) {
+            if ((!stands(inst) && inst.phase != sg::Phase::cancelling) || of_ways.contains(inst.id)) continue;
+            const auto& r = in.at(inst.route);
+            Standing s{.id = static_cast<std::uint32_t>(ix(inst.id)), .kind = r.kind == sg::RouteKind::shunting ? GameServer::RouteKind::shunting
+                                                                              : inst.invitation                  ? GameServer::RouteKind::invitation
+                                                                                                                 : GameServer::RouteKind::train};
+            s.label = trf("%s, %s (interlocking)", in.at(r.station).name.c_str(), r.name.c_str());
+            double at = 0.0;
+            for (const auto edge : r.path) {
+                const auto section = in.edges[edge].section;
+                if (section == sg::SectionId::none || st.sections[ix(section)].locked_by != inst.id) continue;
+                if (s.train == 0)
+                    if (const auto* on = st.train_in(section)) s.train = static_cast<std::uint32_t>(on->id);
+                for (const auto& [node, piece] : edge_pieces[edge]) {
+                    const bool forward = piece.forward == (r.dir > 0);
+                    s.leg.spans.push_back({.node = node, .forward = forward, .from = forward ? piece.from : piece.to, .to = forward ? piece.to : piece.from, .start = at});
+                    at += piece.to - piece.from;
+                }
+            }
+            if (!s.leg.spans.empty()) out.push_back(std::move(s));
+        }
+        return out;
+    }
+    bool cancel_standing(const std::uint32_t id, std::string& result) override {
+        const auto* inst = state().instance(static_cast<sg::RouteInstanceId>(id));
+        if (!inst) {
+            result = tr("the interlocking has no such route now");
+            return false;
+        }
+        const auto& in = infra();
+        const auto& r = in.at(inst->route);
+        const auto name = in.at(r.station).name + ", " + r.name;
+        if (inst->entered()) {
+            result = trf("%s: a train is on it, it is let go behind the train; what is left of it is released artificially at the DSP's console", name.c_str());
+            return false;
+        }
+        (void)submit(sg::CancelRoute{inst->id}, trf("%s, the cancel of route %s", in.at(r.station).name.c_str(), r.name.c_str()));
+        result = trf("%s, the cancel of route %s: asked", in.at(r.station).name.c_str(), r.name.c_str());
+        return true;
+    }
 
     [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> standing_ahead(const simulation::TrackLocation& from) const override {
         std::vector<std::pair<std::uint32_t, std::uint32_t>> out;
@@ -599,6 +654,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         Answer answer;
         sg::Way way;
         std::vector<char> ask;   // by step: to be asked (not standing already, not in place)
+        std::vector<sg::RouteInstanceId> shared; // the routes along it that stand already
         std::vector<Turn> turns; // the directions its departures wait for
     };
     [[nodiscard]] Looked look(const std::uint32_t id, const simulation::RouteLeg& leg, const GameServer::RouteKind kind, const bool from_signal) const {
@@ -664,8 +720,12 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                 names += (names.empty() ? "" : ", ") + r.name;
                 if (step.route == w.under) continue; // the train is on it
                 // Standing from this signal already (a train before this one took the same way, a
-                // dispatcher set it, this way asked it before): shared, not asked again.
-                if (const auto* other = st.from_signal(in, r.start); other && other->route == step.route) continue;
+                // dispatcher set it, this way asked it before): shared, not asked again. Not one another
+                // train is running over, nor one being cancelled: its signal will not open for this train.
+                if (const auto* other = st.from_signal(in, r.start); other && other->route == step.route && ahead_of(*other)) {
+                    l.shared.push_back(other->id);
+                    continue;
+                }
                 if (mine != ways.end() &&
                     std::any_of(mine->second.pending.begin(), mine->second.pending.end(), [&](const auto& p) { return p.second == step.route; }))
                     continue;
@@ -742,7 +802,12 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
 
     Answer set_way(const std::uint32_t id, const simulation::RouteLeg& leg, const GameServer::RouteKind kind, const bool from_signal) override {
         auto l = look(id, leg, kind, from_signal);
-        if (!l.answer.ok || !l.way.on_line()) return l.answer;
+        if (!l.answer.ok) return l.answer;
+        if (!l.way.on_line()) {
+            // Off the interlocking's track now: nothing of the earlier way is wanted.
+            drop_way(id);
+            return l.answer;
+        }
         const auto& in = infra();
         const auto label = way_label(id);
         auto& mine = ways[id];
@@ -753,11 +818,15 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         };
         for (const auto inst : mine.instances) {
             const auto* i = state().instance(inst);
-            if (i && !wanted(i->route)) (void)submit(sg::CancelRoute{inst}, trf("%s, the cancel of route %s", label.c_str(), in.at(i->route).name.c_str()));
+            if (i && !wanted(i->route)) let_go(id, label, *i);
         }
         std::erase_if(mine.instances, [&](const sg::RouteInstanceId inst) {
             const auto* i = state().instance(inst);
             return !i || !wanted(i->route);
+        });
+        mine.shared = l.shared;
+        std::erase_if(mine.shared, [&](const sg::RouteInstanceId inst) {
+            return std::find(mine.instances.begin(), mine.instances.end(), inst) != mine.instances.end();
         });
         std::erase_if(mine.pending, [&](const auto& p) {
             if (wanted(p.second)) return false;
@@ -807,13 +876,34 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         ways.erase(it);
     }
 
-    void end_way(const std::uint32_t id) override {
+    // A route a way no longer wants: another way that shares it has it now, else it is cancelled. One its
+    // train is on is freed behind the train.
+    void let_go(const std::uint32_t id, const std::string& label, const sg::RouteInstance& inst) {
+        if (inst.entered()) return;
+        for (auto& [other, way] : ways)
+            if (other != id && std::erase(way.shared, inst.id) != 0) {
+                way.instances.push_back(inst.id);
+                return;
+            }
+        (void)submit(sg::CancelRoute{inst.id}, trf("%s, the cancel of route %s", label.c_str(), infra().at(inst.route).name.c_str()));
+    }
+
+    // The train has run its way or left it by another one: the routes it has not come to would stand locked
+    // for ever, nobody's (testers 2026-12-26, a station's throat held by two of them for half an hour).
+    void drop_way(const std::uint32_t id) {
         const auto it = ways.find(id);
         if (it == ways.end()) return;
-        for (const auto& [command, _] : it->second.pending) way_commands.erase(command);
-        std::erase_if(turns, [&](const Turn& t) { return t.way == id; });
+        const auto way = std::move(it->second);
         ways.erase(it);
+        for (const auto inst : way.instances)
+            if (const auto* i = state().instance(inst)) let_go(id, way.label, *i);
+        for (const auto& [command, _] : way.pending) {
+            orphans.insert(command);
+            way_commands.erase(command);
+        }
+        std::erase_if(turns, [&](const Turn& t) { return t.way == id; });
     }
+    void end_way(const std::uint32_t id) override { drop_way(id); }
 
     [[nodiscard]] std::optional<std::string> throw_junction(const std::uint32_t node, const std::uint32_t branch) override {
         if (applying) return std::nullopt;
@@ -1466,6 +1556,7 @@ std::unique_ptr<SignallingRouteHost> SignallingRouteHost::start(GameServer& game
     console_line->infra = impl.line->infra;
     console_line->scenario = {};
     console_line->scenario.start_s = static_cast<std::int64_t>(game.time_of_day());
+    console_line->scenario.quick_release = !game.release_delay();
     impl.console_line = console_line;
     impl.room = std::make_unique<sim::Room>(impl.console_line, sim::Room::Options{.trainer = false, .outside = true, .voice = game.voice()});
     // The selector's voice: the room says who hears a console's microphone.

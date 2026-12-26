@@ -2297,6 +2297,8 @@ namespace {
 Settings rules_of(const Scenario& scenario) {
     auto settings = scenario.professional ? professional_settings() : game_settings();
     settings.beyond_consent = !scenario.no_beyond_consent;
+    if (scenario.quick_release)
+        settings.cancel_train = settings.cancel_shunting = settings.release_train = settings.release_shunting = settings.cancel_free;
     return settings;
 }
 } // namespace

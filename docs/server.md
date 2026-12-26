@@ -40,6 +40,7 @@ openrts-server --route Kuban_RTS --root D:\Games\MDDRTS --port 800 --season summ
 | `--discord-join`, `--public-address <host:port>` | openRTS players' Discord profiles get "Join" with that address (none given: the one each player connected to); net.md, "Joining from Discord" |
 | `--server-runs-trains` | the server runs the trains it gives openRTS players. Off by default again since 2026-12-23 (on in v0.74.0–v0.76.1: the trains' DLLs run on the server gave many bugs; the window's checkbox is off at every start, not remembered): each openRTS player's game runs the train given to him (`--client-runs-trains` still accepted). With it (their physics and DLLs here, the players their engineers at the controls; the train menu's "Runs it: its player's openRTS" gives the train to the player at its controls at once, 2026-12-13; car-architecture.md, step 5 part 6; the window's "The server runs the players' trains", the console's `serverruns on\|off`; a dispatcher's console sees the player at such a train's controls as its driver, one of its owners first, and giving it to him again changes nothing, 2026-12-12) |
 | `--no-derail` | no train the server runs comes off the rails (2026-12-20): its own and the players' it runs, its TRAFFIC, nobody's cars; not on a curve too fast, not at a hard hit, not past the end of the track (the train stops there). For routes whose speed limits do not match their curves (the routes converted from ZDSim). The server decides it for its trains: the players' own setting is single player's only (train.md, "Derailment"). The start form's "Сход с рельсов" the same, remembered; the console's `derail on\|off` at any time; one line in the journal at the start says which. Known limit: with `--client-runs-trains` a train a player's openRTS runs derails as before (the protocol carries no such setting) |
+| `--no-release-delay` | a route given up with a train at its signal is let go in seconds, not in 3 min (1 min a shunting one) (2026-12-26, testers): the interlocking's cancel and artificial release (4 s) and the server's own routes, whose junctions stay held only while the train is going: those it cannot stop short of and those up to the next signal. The start form's "Отмена маршрута перед поездом — с выдержкой времени" the same, remembered |
 | `--tick-threads <n>\|auto` | how many threads step the trains the server runs (2026-12-25, protocol v2's step 4, net-protocol-v2.md): each train's exchange with its DLL host and its physics are a job on a pool of worker threads, the server's own thread one of them. `1` (the default): one train after another on the server's thread, as before; `auto`: the computer's cores less one; a number up to 64. The game is the same whatever the number: what the trains queue in their step (switches, events) is applied after all of them in a fixed order. With one of the diagnostic `OPENRTS_*_TRACE` variables of the trains' step set the server keeps to one thread. The console's `threads` at any time, `ticks` for the steps' times |
 | `--no-fast-positions` | the players send their trains' positions as RTS, every 1.5 s, not 10 times a second (net.md, "Fast positions"; the window's "Fast train positions", the console's `fastpos on\|off` at any time) |
 | `--udp-positions` | experimental: those positions by UDP on the same port number where it gets through, else TCP (net.md, "Positions by UDP"; the window's "Positions by UDP (experimental)", the console's `udppos on\|off`) |
@@ -218,7 +219,9 @@ wgpu-native, which tells the refusal by the frame's status;
   `--mod`; 2026-12-18) with "Перезагружать скриптовый мод, когда меняются
   его файлы" (on; off as `--no-mod-watch`), "Сход с рельсов" (on; off as
   `--no-derail`, 2026-12-20: no train the server runs comes off the rails;
-  the line under it says what each choice does), and the server's folder. The arguments fill it in. Started without `--route`, it
+  the line under it says what each choice does), "Отмена маршрута перед
+  поездом — с выдержкой времени" (on; off as `--no-release-delay`), and
+  the server's folder. The arguments fill it in. Started without `--route`, it
   is as it was last started (`server_window.ini` in the server's folder,
   the password too), but for the folder, port and password the command
   line gives.
@@ -653,6 +656,11 @@ openRTS itself is the console (the user's choice, 2026-11-09):
     longer found so (looked for once a second: it stopped short).
   - Both maps draw them by their order (green, white, pale blue) with their
     number at the start of what is still held; `route free` lists them.
+    With the interlocking on the route its own routes are among them (those
+    a ДСП set from his console, the automation's, one whose train has gone
+    on; not the trains' ways, drawn as before), with the station's name for
+    the number, 10000 and up; the cancel of one is the interlocking's
+    (2026-12-26: a route set from the АРМ was on no dispatcher's map).
     Over the wire: `openrts_console_free_routes` `0x45E1` and the start in
     `console_route`'s flag 16 (`docs/net.md`).
 - **The approach bell (2026-12-10, testers):** the console rings a bell
@@ -1682,8 +1690,14 @@ the server changes. It cannot be given together with `--signalling-line`
   (rules 11). The consoles' queue names who put each waiting route
   («Поставил»): «сервер: поезд № 2001», «игрок … с карты (поезд №
   2001)», «карта сервера», «консоль сервера», «мод …»; the station's
-  ДСП (or the ДНЦ who controls it) may take it out of the queue. A cancel is the interlocking's, with its 3 min (1 min a shunting
-  route) when a train is on the approach. `junction <node> <branch>` asks
+  ДСП (or the ДНЦ who controls it) may take it out of the queue. A cancel
+  is the interlocking's, with its 3 min (1 min a shunting route) when a
+  train is on the approach (`--no-release-delay`: 4 s). A train that has
+  run its way or left it by another one, or given a new one, leaves
+  nothing locked: the routes it has not come to are cancelled, unless
+  another train's way shares one. A train that rolls back from where its
+  way was laid keeps it (testers, 2026-12-26: such routes stood locked,
+  nobody's, till a dispatcher cancelled each at the station). `junction <node> <branch>` asks
   the interlocking for its switch and is refused with the reason where a
   route holds it. A reception by the invitation signal is given at a
   dispatcher's console, not by these commands. The server still keeps

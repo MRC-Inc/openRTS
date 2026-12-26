@@ -69,6 +69,15 @@ constexpr std::uint16_t protocol_version = 101;
 // Whether two route requests ask the same way: the end, the points, the
 // branches, the direction and (since 2026-12-03: a shunting order stops
 // short of cars a train route is refused for) the order's kind.
+// Is a place short of where a route begins, on the track the route begins on? The train that has it rolled
+// back: it has not run off its route (testers 2026-12-26: a standing train's route was dropped so, its exit
+// signal's route left locked).
+bool before_leg(const simulation::RouteLeg& leg, const std::uint32_t node, const double offset) {
+    if (leg.spans.empty() || leg.spans.front().node != node) return false;
+    const auto& first = leg.spans.front();
+    return first.forward ? offset < first.from : offset > first.from;
+}
+
 bool same_request(const GameServer::RouteRequest& a, const GameServer::RouteRequest& b) {
     const auto same = [](const simulation::TrackLocation& x, const simulation::TrackLocation& y) {
         return x.node == y.node && std::abs(x.offset - y.offset) < 0.01;
@@ -1376,6 +1385,7 @@ struct GameServer::Impl {
         bool quick = false;
     };
     std::vector<Releasing> releasing;
+    bool release_delay = true; // ServerOptions::release_delay
     // The route given up holding junction `node` against train `train`
     // passing it on `branch` (none: thrown at all): any other train's, or
     // the train's own the other way.
@@ -1408,6 +1418,8 @@ struct GameServer::Impl {
     // without junctions given up stays kept unless the train can stop
     // short of a signal of it ahead. Its signals are the caller's; said
     // in the log by tell_new_releasing. The one made, if any.
+    // Are the junctions of the section a train is in let go too? Without the delay, once it stands.
+    [[nodiscard]] bool section_free(const double reach) const { return !release_delay && reach < 0.0; }
     Releasing* release_route(const std::uint32_t tid, const HeldRoute& old, const HeldRoute* kept) {
         // One route system: a way whose switches were all the interlocking's leaves nothing held here;
         // the interlocking cancels its routes with its own time delays.
@@ -1424,8 +1436,9 @@ struct GameServer::Impl {
         };
         // A signal ahead on the way (ЭЦ, testers 2026-12-10): the route
         // the train is in and the ones from the signals it is at held their
-        // whole time (firm), the rest of the way release_quick.
-        if (r.had_junctions) {
+        // whole time (firm), the rest of the way release_quick. Without the delay (release_delay off): only
+        // what it cannot stop short of and its own section, below, and none of it once it stands.
+        if (r.had_junctions && release_delay) {
             if (const auto limit = approached_end(old, *head)) {
                 r.route.opened.clear();
                 r.route.shunt_units.clear();
@@ -1453,7 +1466,7 @@ struct GameServer::Impl {
         r.route.shunt_units.clear();
         r.route.sim_train = 0;
         std::erase_if(r.route.junctions, [&](const auto& j) {
-            if (j.second <= *head || (j.second - *head > reach && j.second >= r.section_end)) return true;
+            if (j.second <= *head || (j.second - *head > reach && (j.second >= r.section_end || section_free(reach)))) return true;
             return kept && std::any_of(kept->junctions.begin(), kept->junctions.end(), [&](const auto& k) { return k.first == j.first; });
         });
         if (r.had_junctions) {
@@ -2198,6 +2211,7 @@ GameServer::GameServer(Transport& transport, ServerOptions options, simulation::
     weather_.dynamic = options_.weather_dynamic ? 1 : 0;
     weather_.seed = options_.weather_seed ? options_.weather_seed : static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
     if (options_.voice) impl_->recorder.start(options_.voice_records);
+    impl_->release_delay = options_.release_delay;
 
     if (signals) {
         // The players' trains run the heads ahead of both ends (RTS train kinds 1 and 4).
@@ -4811,6 +4825,9 @@ void GameServer::tick(const double now) {
             float left = 0.0f;
             if (const auto at = leading ? route.leg.locate(leading->node(), leading->offset()) : std::nullopt) {
                 left = static_cast<float>((std::max)(0.0, route.leg.length() - *at));
+            } else if (leading && before_leg(route.leg, leading->node(), leading->offset())) {
+                // Rolled back from where the route was laid, or its cars run in: the whole of it is ahead still.
+                left = static_cast<float>(route.leg.length());
             } else {
                 route.ended = true;
             }
@@ -4869,7 +4886,7 @@ void GameServer::tick(const double now) {
             if (tail) std::erase_if(route.junctions, [&](const auto& j) { return j.second + 30.0 < *tail; });
             if (const auto head = impl.train_along(it->train, route)) {
                 std::erase_if(route.junctions, [&](const auto& j) {
-                    return j.second > *head && j.second - *head > reach && j.second >= it->section_end;
+                    return j.second > *head && j.second - *head > reach && (j.second >= it->section_end || impl.section_free(reach));
                 });
                 if (!it->had_junctions) {
                     for (const auto at : it->stops) done = done || (at >= *head && at - *head > reach);
@@ -9185,11 +9202,15 @@ std::vector<GameServer::FreeRouteSummary> GameServer::free_routes() const {
         }
         out.push_back(std::move(f));
     }
+    if (impl.route_system)
+        for (auto& s : impl.route_system->standing_routes())
+            out.push_back({.number = net::console_standing_route_base + s.id, .label = std::move(s.label), .train = s.train, .kind = s.kind, .leg = std::move(s.leg)});
     return out;
 }
 
 bool GameServer::cancel_free_route(const std::uint32_t number, std::string& result) {
     auto& impl = *impl_;
+    if (number > net::console_standing_route_base && impl.route_system) return impl.route_system->cancel_standing(number - net::console_standing_route_base, result);
     const auto id = free_route_base + number;
     const auto it = number == 0 ? impl.routes.end() : impl.routes.find(id);
     if (it == impl.routes.end()) {
@@ -9207,7 +9228,7 @@ bool GameServer::cancel_free_route(const std::uint32_t number, std::string& resu
     } else if (const auto approach = impl.train_at_start(route); approach && !route.junctions.empty()) {
         // A train at its start signal (ЭЦ, testers 2026-12-10): the route
         // from it, and the ones after whose approach reaches back to it,
-        // held their whole time; the rest release_quick.
+        // held their whole time; the rest release_quick (all of it without the delay).
         Impl::Releasing r{.train = approach->train, .route = route, .left = route.shunting ? release_shunting : release_train};
         r.route.rear_first = approach->rear_leads;
         r.route.opened.clear();
@@ -9215,7 +9236,7 @@ bool GameServer::cancel_free_route(const std::uint32_t number, std::string& resu
         r.route.sim_train = 0;
         r.had_junctions = true;
         r.firm = true;
-        const double limit = impl.approached_end_from(route, 0.0);
+        const double limit = impl.release_delay ? impl.approached_end_from(route, 0.0) : 0.0;
         auto quick = r;
         quick.quick = true;
         quick.told = true;

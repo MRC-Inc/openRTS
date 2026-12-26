@@ -56,7 +56,7 @@ constexpr const char* usage =
     "                      [--season spring|summer|autumn|winter] [--weather clear|snow|rain|storm] [--time HH:MM]\n"
     "                      [--no-admit] [--data <folder>] [--dispatcher-password <text>]\n"
     "                      [--discord-join] [--public-address <host:port>] [--max-players <n>] [--autosave <minutes>]\n"
-    "                      [--no-fast-positions] [--udp-positions] [--server-runs-trains] [--physical-air] [--no-derail] [--tick-threads <n>|auto] [--no-voice] [--record-voice] [--run <seconds>] [--command \"<line>\"]... [--no-window]\n"
+    "                      [--no-fast-positions] [--udp-positions] [--server-runs-trains] [--physical-air] [--no-derail] [--no-release-delay] [--tick-threads <n>|auto] [--no-voice] [--record-voice] [--run <seconds>] [--command \"<line>\"]... [--no-window]\n"
     "                      [--protocol 1|2] [--mod <id>]... [--no-mod-watch] [--mods-folder <folder>]\n"
     "                      [--silence-limit <seconds>] [--packet-dump-keep <n>] [--proxy-protocol <address>[,<address>...]]\n"
     "                      [--native-modules] [--native-module <sha256>]...\n"
@@ -74,6 +74,7 @@ constexpr const char* usage =
     "                      at the controls as its helpers; by default each player's game runs its own (--client-runs-trains)\n"
     "  --physical-air       (experimental) the trains the server runs take the physical air: the pipe, the 395 and\n"
     "                      the cars' ВР 483, 292 and ЭВР 305 of parts (docs/pneumatics.md)\n"
+    "  --no-release-delay   a route given up with a train at its signal is let go in 4 s, not in 3 min (shunting: 1 min)\n"
     "  --no-derail          no train the server runs comes off the rails (its own, TRAFFIC, nobody's cars), not on a\n"
     "                      curve too fast nor at a hard hit: for routes whose limits do not match their curves; a train\n"
     "                      a player's openRTS runs (the default, without --server-runs-trains) derails as before\n"
@@ -229,6 +230,7 @@ int main(int argc, char** argv) {
     bool server_runs_trains = false;
     bool physical_air = false;
     bool derailment = true; // --no-derail: off
+    bool release_delay = true; // --no-release-delay: off
     unsigned tick_threads = 1; // --tick-threads (0: auto)
     bool voice = true;
     bool record_voice = false;
@@ -283,6 +285,8 @@ int main(int argc, char** argv) {
             server_runs_trains = false;
         } else if (a == "--physical-air") {
             physical_air = true;
+        } else if (a == "--no-release-delay") {
+            release_delay = false;
         } else if (a == "--no-derail") {
             derailment = false;
         } else if (a == "--tick-threads" && has_value) {
@@ -390,7 +394,7 @@ int main(int argc, char** argv) {
                                      .weather = weather, .time_of_day = time_of_day, .admit = admit,
                                      .dispatcher_password = dispatcher_password, .discord_join = discord_join,
                                      .public_address = public_address, .max_players = max_players,
-                                     .fast_positions = fast_positions, .udp_positions = udp_positions, .server_runs_trains = server_runs_trains, .physical_air = physical_air, .derailment = derailment, .tick_threads = tick_threads,
+                                     .fast_positions = fast_positions, .udp_positions = udp_positions, .server_runs_trains = server_runs_trains, .physical_air = physical_air, .derailment = derailment, .release_delay = release_delay, .tick_threads = tick_threads,
                                      .voice = voice, .record_voice = voice && record_voice, .autosave_minutes = autosave_minutes,
                                      .packet_dump = packet_dump, .packet_dump_file = packet_dump_file,
                                      .packet_dump_keep = packet_dump_keep, .silence_limit = silence_limit, .protocol = protocol,

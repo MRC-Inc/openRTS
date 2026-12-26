@@ -763,6 +763,9 @@ struct ConsoleWaitingRoute {
 // that took it (0 none yet), u8 kind (0 train, 1 shunting, 2 by the
 // invitation signal), u32 spans and per span u32 node, u8 forward, f64
 // from, f64 to: the stretch still held. An empty list clears them.
+// The interlocking's own routes (a ДСП's from his console, 2026-12-26) are
+// listed too, numbered from console_standing_route_base on.
+constexpr std::uint32_t console_standing_route_base = 10000;
 struct ConsoleFreeRoute {
     std::uint32_t number{};
     std::u16string label;

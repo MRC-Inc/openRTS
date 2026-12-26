@@ -59,9 +59,13 @@ const RouteInstance* State::before(RouteInstanceId id) const {
 }
 
 const RouteInstance* State::from_signal(const Infrastructure& infra, SignalId signal) const {
-    for (const auto& r : routes)
-        if (r.phase != Phase::waiting && r.phase != Phase::beyond && infra.at(r.route).start == signal) return &r;
-    return nullptr;
+    const RouteInstance* used = nullptr;
+    for (const auto& r : routes) {
+        if (r.phase == Phase::waiting || r.phase == Phase::beyond || infra.at(r.route).start != signal) continue;
+        if (r.phase != Phase::closed_by_train) return &r;
+        if (!used) used = &r;
+    }
+    return used;
 }
 
 const TrainMark* State::train_in(SectionId section) const {

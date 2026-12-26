@@ -923,7 +923,8 @@ void TrackControl::draw_map(TrainView& trains, const simulation::SignalSystem* s
             const ImU32 colour = f.kind == 1 ? IM_COL32(230, 230, 230, 220) : f.kind == 2 ? IM_COL32(170, 190, 255, 220) : IM_COL32(0, 190, 0, 200);
             for (const auto& s : f.spans)
                 map_.lines.push_back({.points = map_.along(s.node, s.from, s.to), .colour = colour, .width = 5.0f, .over = true});
-            if (f.spans.empty()) continue;
+            // The interlocking's own are named, not numbered.
+            if (f.spans.empty() || f.number > net::console_standing_route_base) continue;
             if (const auto p = network_->point(f.spans.front().node, f.spans.front().from))
                 map_.marks.push_back({.at = *p, .colour = colour, .letter = std::to_string(f.number), .letter_colour = IM_COL32(0, 0, 0, 255),
                                       .radius = 8.0f});

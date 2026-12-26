@@ -623,6 +623,22 @@ void run(const std::filesystem::path& root) {
         check(permissive_now(host->world().state(), pick.signal) && signals.unit_mode(pick.unit) == simulation::UnitMode::open,
               sig.name + " is open in the interlocking and in the game");
         check(dsp.mirror.valid && permissive_now(dsp.mirror.state, pick.signal), "and on the console's diagram");
+        // The maps show it too, those of the dispatchers who sit at no such console (testers 2026-12-26).
+        const auto on_maps = [&]() -> std::optional<server::GameServer::FreeRouteSummary> {
+            for (auto& f : game.free_routes())
+                if (f.label.find(r.name) != std::string::npos && f.label.find(name) != std::string::npos) return std::move(f);
+            return std::nullopt;
+        };
+        {
+            const auto shown = on_maps();
+            double metres = 0.0;
+            for (const auto edge : r.path)
+                for (const auto& [node, pieces] : host->line().binding.pieces)
+                    for (const auto& p : pieces)
+                        if (p.edge == edge) metres += p.to - p.from;
+            check(shown && shown->number > net::console_standing_route_base && shown->train == 0 && std::abs(shown->leg.length() - metres) < 0.1,
+                  "the console's route is on every map: " + (shown ? shown->label + ", " + std::to_string(shown->leg.length()) + " m" : std::string("no")));
+        }
         check(game.set_kind(id, 2, error) && game.traffic_go(id, true, error), "the train goes: " + error);
         bool entered = false, released = false, ran_seen = false;
         for (int step = 0; step < 12000 && !released; ++step) {
@@ -633,6 +649,7 @@ void run(const std::filesystem::path& root) {
             released = entered && now.from_signal(in, pick.signal) == nullptr;
         }
         check(entered && released, "the train runs in by the console's route and the route is released");
+        check(!on_maps(), "and it is off the maps");
         check(ran_seen, "the console's list said it runs, driven by the server");
         talk(1.5);
         check(dsp.mirror.valid && dsp.mirror.state.from_signal(*line->infra, pick.signal) == nullptr && !permissive_now(dsp.mirror.state, pick.signal),
@@ -759,6 +776,15 @@ void run(const std::filesystem::path& root) {
                       "a route from the map console's menu opens the signal in the interlocking and in the game");
                 const auto now = host->map_signal(item);
                 check(now && now->set == mr.name, "the menu names the route that is set");
+                // Cancelled from any map by its number, and set again.
+                std::string cancel_said;
+                for (const auto& f : game.free_routes())
+                    if (f.number > net::console_standing_route_base && f.label.find(mr.name) != std::string::npos)
+                        check(game.cancel_free_route(f.number, cancel_said), "it is cancelled from a map: " + cancel_said);
+                rig.run(8.0);
+                check(!cancel_said.empty() && host->world().state().from_signal(in, pick.signal) == nullptr, "and gone: " + cancel_said);
+                (void)host->map_route(*same);
+                rig.run(8.0);
                 // A switch of the route: the menu says what holds it, and a throw from the map is refused as anyone's.
                 std::optional<std::uint32_t> held;
                 for (const auto& w : mr.switches)
@@ -920,6 +946,72 @@ void run(const std::filesystem::path& root) {
                 rig.run(1.0);
             }
             (void)name;
+        }
+    }
+    // Testers, 2026-12-26: a train's route is not dropped when the train rolls back a little from where it was
+    // laid, and the routes set for it are cancelled when it leaves that way by another one (before: they stood
+    // locked, nobody's, half a station shut by them till a dispatcher cancelled each by hand).
+    if (ran_pick) {
+        const auto& pick = *ran_pick;
+        const auto& sig = in.at(pick.signal);
+        const auto& binding = host->line().binding;
+        const auto& r = in.at(pick.route);
+        const auto stop = r.next_signal != sg::SignalId::none ? r.next_signal : r.end_signal;
+        auto made = server::train_on_path(*route, "ED9M-0032 8 vag", "Краснодар-1 п.4 (платф) - Староминская п.3 (платф)", sig.dir > 0 ? 6011u : 6012u, error);
+        const auto added = made ? game.add_train(std::move(*made), error) : std::nullopt;
+        check(added.has_value(), "left ways: the train is made: " + error);
+        if (added) {
+            std::uint32_t id = *added;
+            (void)server::replace_train(game, *route, *added, ran_place, std::nullopt, &id);
+            rig.run(1.0);
+            // Its route lies behind it, from its rear end, into the next station that way: run forward it moves back from the route.
+            std::string result;
+            const sg::RouteInstance* behind = nullptr;
+            for (const auto& other : in.routes) {
+                if (other.beyond_entry || other.kind != sg::RouteKind::train || other.cls != sg::RouteClass::reception || other.dir != -sig.dir ||
+                    other.station == pick.station || other.next_signal == sg::SignalId::none || in.at(other.start).station == sg::StationId::none)
+                    continue;
+                const auto& items = binding.signal_items[ix(other.next_signal)];
+                if (items.empty()) continue;
+                const auto head = std::find_if(signals.heads().begin(), signals.heads().end(), [&](const auto& h) { return h.placed && h.track_item == items.front(); });
+                if (head == signals.heads().end()) continue;
+                if (!game.lay_route_to(id, simulation::TrackLocation{head->node, head->offset, head->forward}, true, result)) continue;
+                rig.run(1.0);
+                behind = host->world().state().from_signal(in, other.start);
+                const auto leg = game.route_leg(id);
+                if (behind && !behind->entered() && leg && leg->length() < 40000.0) break;
+                behind = nullptr;
+                (void)game.cancel_route(id, error);
+                rig.run(5.0);
+            }
+            check(behind != nullptr, "left ways: a route behind the train is laid from its rear end: " + result);
+            if (behind) {
+                const auto held = behind->id;
+                std::cout << "signalling server: left ways: " << result << '\n';
+                const auto free_number = game.set_free_route(binding.signal_items[ix(pick.signal)], {binding.signal_items[ix(stop)]}, server::GameServer::RouteKind::train, result);
+                check(free_number.has_value() && game.set_kind(id, 2, error) && game.traffic_go(id, true, error), "left ways: the train goes the other way: " + result + error);
+                const auto from = game.train_end(id, true);
+                double moved = 0.0;
+                for (int n = 0; n < 2000 && moved < 20.0; ++n) {
+                    rig.step();
+                    if (const auto now = game.train_end(id, true); from && now && now->node == from->node) moved = std::abs(now->offset - from->offset);
+                }
+                check(moved >= 20.0 && game.route_leg(id).has_value() && host->world().state().instance(held) != nullptr,
+                      "left ways: 20 m back from where its route begins the train has it still");
+                bool left = false;
+                for (int n = 0; n < 12000 && !left; ++n) {
+                    rig.step();
+                    left = !game.route_leg(id).has_value();
+                }
+                check(left, "left ways: gone onto another track, the train has it no more");
+                rig.run(8.0);
+                check(host->world().state().instance(held) == nullptr, "left ways: and what was locked for it is cancelled");
+                std::size_t forgotten = 0;
+                for (const auto& inst : host->world().state().routes) forgotten += inst.entered() ? 0u : 1u;
+                check(forgotten == 0, "left ways: no route is left that no train comes by (" + std::to_string(forgotten) + ")");
+            }
+            game.remove_train(id, error);
+            rig.run(1.0);
         }
     }
     // The .rtsdb station routes (the segments' ways) as the interlocking's routes: how many of them the table covers.

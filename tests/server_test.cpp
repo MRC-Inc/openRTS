@@ -2035,7 +2035,7 @@ std::unique_ptr<simulation::TrackNetwork> throat_track() {
 // the next signal are held till it passes them, however far and slow it is
 // (ЭЦ; before: only those it could not stop short of). Its route laid anew
 // through the other track is refused; cancelled, they stay held.
-void section_hold() {
+void section_hold(const bool release_delay = true) {
     auto network = throat_track();
     const auto car = car_definition();
     auto config = std::make_shared<formats::SignalConfig>(formats::parse_signal_config(R"(SIMISA@@@@@@@@@@JINX0G0t______
@@ -2078,6 +2078,7 @@ SCRIPT TestHead
     Recorder rec;
     server::ServerOptions options;
     options.route_id = "testroute";
+    options.release_delay = release_delay;
     server::GameServer game(rec, options, *network, &signals);
     std::string error, result;
     game.tick(0.0);
@@ -2099,6 +2100,42 @@ SCRIPT TestHead
     check(!game.set_junction(20, 1, std::nullopt, error) && network->junction(20)->selected == 0, "nor can the dispatcher throw it: " + error);
     check(game.cancel_route(1, error), "A's route cancelled: " + error);
     const auto held = game.releasing_routes();
+    if (!release_delay) {
+        // The server's setting without the delay (testers 2026-12-26): it stands, so nothing is held.
+        check(held.empty() && game.set_junction(20, 1, std::nullopt, error) && network->junction(20)->selected == 1,
+              "without the delay: cancelled with A standing in it, the junction is free at once: " + error);
+        // Going, it keeps the junction ahead of it in its section; it stops, the junction is free.
+        game.connected(1, "127.0.0.1:1");
+        game.received(1, P(Package::login), login(u"Alice"));
+        take_reply(rec, 1);
+        check(game.assign(1, "Alice", error), "A given to its driver: " + error);
+        game.received(1, P(Package::snapshot), {});
+        double clock = 0.05;
+        const auto drive = [&](const float speed) {
+            simulation::Train ghost({{.definition = &car}, {.definition = &car}});
+            std::string why;
+            check(ghost.place(*network, 1, 1360.0, true, &why), "a place for A: " + why);
+            auto pos = net::position_of(ghost);
+            if (!pos) return;
+            pos->speed = speed;
+            for (auto& c : pos->cars) c.speed = speed;
+            game.received(1, P(Package::train_pos), net::encode_train_pos(1, *pos));
+        };
+        check(game.set_requested_route(1, ahead, result) && network->junction(20)->selected == 0, "A's route again: " + result);
+        drive(5.0f);
+        check(game.cancel_route(1, error) && game.releasing_routes().size() == 1 && !game.set_junction(20, 1, std::nullopt, error),
+              "without the delay: cancelled with A going, the junction is held: " + error);
+        for (int i = 0; i < 20; ++i) {
+            drive(5.0f);
+            game.tick(clock += 0.5);
+        }
+        check(game.releasing_routes().size() == 1, "without the delay: still held while A goes");
+        drive(0.0f);
+        game.tick(clock += 0.5);
+        check(game.releasing_routes().empty() && game.set_junction(20, 1, std::nullopt, error),
+              "without the delay: A stopped, the junction is free: " + error);
+        return;
+    }
     check(held.size() == 1 && held[0].junctions == std::vector<std::uint32_t>{20} && !held[0].quick && held[0].left > 170.0,
           "cancelled, A standing in its route: the junction held 3 minutes");
     check(!game.set_junction(20, 1, std::nullopt, error) && network->junction(20)->selected == 0, "still not thrown: " + error);
@@ -9075,6 +9112,7 @@ int main(int argc, char** argv) {
     map_routes();
     diamond_routes();
     section_hold();
+    section_hold(false);
     wrong_track_stretch();
     invitation_light_orders();
     protocol_v2();

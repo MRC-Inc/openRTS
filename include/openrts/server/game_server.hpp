@@ -132,6 +132,11 @@ struct ServerOptions {
     // whose limits do not match their curves. A train a player's openRTS
     // runs (server_runs_trains off) derails as his game has it: on.
     bool derailment = true;
+    // A route given up with its train at its signal keeps its junctions 3 min (a shunting one 1 min), as
+    // the ЭЦ does (GameServer's own routes and the interlocking's). Off (--no-release-delay, testers
+    // 2026-12-26): 4 s, as with no train near; of a train's own route the junctions it cannot stop short
+    // of, and those up to the next signal, stay held while it is going.
+    bool release_delay = true;
     // The threaded tick (docs/net-protocol-v2.md, step 4): how many threads
     // step the trains this server runs (their DLL hosts' exchanges and
     // their physics, a train a job; the tick's own thread is one of them).
@@ -490,6 +495,7 @@ public:
     // ServerOptions::derailment, for every train it steps from its next step.
     void set_derailment(bool on);
     [[nodiscard]] bool derailment() const noexcept { return options_.derailment; }
+    [[nodiscard]] bool release_delay() const noexcept { return options_.release_delay; }
     // ServerOptions::tick_threads, from the next step of its trains (0: the
     // computer's cores less one); the number in use.
     void set_tick_threads(unsigned threads);
@@ -809,6 +815,8 @@ public:
         simulation::RouteLeg leg;
         double from{}; // where along its way it is still held from (the train's trailing end)
     };
+    // The interlocking's own routes (RouteSystem::standing_routes) are among them, numbered from
+    // net::console_standing_route_base on.
     [[nodiscard]] std::vector<FreeRouteSummary> free_routes() const;
     bool cancel_free_route(std::uint32_t number, std::string& result);
     // The train's simulation id (its signals' settings are kept by it).
@@ -1012,6 +1020,18 @@ public:
         [[nodiscard]] virtual std::optional<std::string> throw_junction(std::uint32_t node, std::uint32_t branch) = 0;
         // Who asks the ways from now on, in words (RouteOrigin); empty: the server itself.
         virtual void set_origin(std::string) {}
+        // The routes that stand and are no way's: a ДСП's from his console, the automation's, one whose
+        // train has gone on. For the maps (free_routes), which know the server's ways alone.
+        struct Standing {
+            std::uint32_t id = 0;    // the interlocking's instance
+            std::string label;       // the station, the route, who set it
+            std::uint32_t train = 0; // the train on it; 0: none yet
+            RouteKind kind = RouteKind::train;
+            simulation::RouteLeg leg; // what of it is still locked
+        };
+        [[nodiscard]] virtual std::vector<Standing> standing_routes() const { return {}; }
+        // One of them cancelled the interlocking's way. False: no such one, or its train has come onto it.
+        virtual bool cancel_standing(std::uint32_t, std::string&) { return false; }
         // Whether a train may not be put on a stretch of track now (`node`, m along it): a section
         // under it is locked in a route, occupied, blocked or closed.
         struct Stretch {

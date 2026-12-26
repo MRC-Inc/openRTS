@@ -253,6 +253,7 @@ Value scenario_value(const Scenario& s) {
     canon::put(v, "rules", canon::text(s.professional ? "professional" : "game"));
     if (s.dnc_bot) canon::put(v, "dnc", canon::boolean(true));
     if (s.no_beyond_consent) canon::put(v, "beyond_consent", canon::boolean(false));
+    if (s.quick_release) canon::put(v, "release_delay", canon::boolean(false));
     if (s.dynamics) canon::put(v, "dynamics", canon::boolean(true));
     if (!s.profile.empty()) canon::put(v, "profile", canon::text(s.profile));
     Value controls = canon::object();
@@ -289,6 +290,7 @@ std::string scenario_from(const Value& v, Scenario& s) {
     s.professional = rules == "professional";
     s.dnc_bot = canon::flag(v.find("dnc"));
     if (const Value* consent = v.find("beyond_consent")) s.no_beyond_consent = !canon::flag(consent);
+    if (const Value* delay = v.find("release_delay")) s.quick_release = !canon::flag(delay);
     s.dynamics = canon::flag(v.find("dynamics"));
     s.profile = canon::string(v.find("profile"));
     if (const Value* controls = v.find("controls"); controls && controls->is_object())

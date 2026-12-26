@@ -925,7 +925,9 @@ A train's **head** and its **way** are two things.
     that took it (0 none yet), u8 kind (0 train, 1 shunting, 2 by the
     invitation signal), u32 spans and per span u32 node, u8 forward, f64
     from, f64 to: the stretch still held (from its train's trailing end).
-    An empty list clears them.
+    An empty list clears them. Numbers above 10000 are the interlocking's
+    own routes (2026-12-26, `docs/server.md`), cancelled the same way; a
+    console before it shows them by that number.
 - **`openrts_console_segment_waits` (`0x45E0`, 2026-12-05)**, server →
   consoles with each `console_state`: why the queue's segments wait, those
   that do (`docs/server.md`, "Why it waits"). u32 count, then per segment

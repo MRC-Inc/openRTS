@@ -133,6 +133,8 @@ std::unique_ptr<ServerSession> ServerSession::start(SessionSettings settings, st
     options.server_runs_trains = settings.server_runs_trains;
     options.physical_air = settings.physical_air;
     options.derailment = settings.derailment;
+    options.release_delay = settings.release_delay;
+    if (!settings.release_delay) server_log(tr("routes given up: let go in seconds, a train at the signal or not (no 3 min delay)"));
     options.tick_threads = settings.tick_threads;
     server_log(settings.derailment ? tr("derailment: on (a car of the server's trains comes off the rails on a curve too fast and at a hard hit)")
                                    : tr("derailment: off (no train the server runs comes off the rails)"));

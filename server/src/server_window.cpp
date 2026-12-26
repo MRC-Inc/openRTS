@@ -344,6 +344,7 @@ struct StartForm {
     bool server_runs_trains = false;
     bool physical_air = false;       // ServerOptions::physical_air (experimental)
     bool derailment = true;          // ServerOptions::derailment (--no-derail: off)
+    bool release_delay = true;       // ServerOptions::release_delay (--no-release-delay: off)
     bool signalling_route = false;   // SessionSettings::signalling_route (experimental)
     bool udp_positions = false; // ServerOptions::udp_positions (experimental)
     bool voice = true; // ServerOptions::voice
@@ -402,6 +403,7 @@ struct StartForm {
                 else if (key == "fast_positions") fast_positions = value == "1";
                 else if (key == "physical_air") physical_air = value == "1";
                 else if (key == "derailment") derailment = value != "0";
+                else if (key == "release_delay") release_delay = value != "0";
                 else if (key == "signalling_route") signalling_route = value == "1";
                 else if (key == "udp_positions") udp_positions = value == "1";
                 else if (key == "voice") voice = value == "1";
@@ -424,7 +426,7 @@ struct StartForm {
             << "\nweather=" << weather << "\ntime=" << time << "\nport=" << port << "\nadmit=" << (admit ? 1 : 0)
             << "\ndispatcher_password=" << password << "\nplaces=" << places << "\ndiscord_join=" << (discord ? 1 : 0) << "\npublic_address=" << address
             << "\nweather_dynamic=" << (weather_dynamic ? 1 : 0) << "\nfast_positions=" << (fast_positions ? 1 : 0) 
-            << "\nphysical_air=" << (physical_air ? 1 : 0) << "\nderailment=" << (derailment ? 1 : 0) << "\nsignalling_route=" << (signalling_route ? 1 : 0)
+            << "\nphysical_air=" << (physical_air ? 1 : 0) << "\nderailment=" << (derailment ? 1 : 0) << "\nrelease_delay=" << (release_delay ? 1 : 0) << "\nsignalling_route=" << (signalling_route ? 1 : 0)
             << "\nudp_positions=" << (udp_positions ? 1 : 0) << "\nvoice=" << (voice ? 1 : 0)
             << "\nrecord_voice=" << (record_voice ? 1 : 0) << "\npacket_dump=" << (packet_dump ? 1 : 0) << "\nprotocol=" << (protocol2 ? 2 : 1)
             << "\nmods=" << mods << "\nmods_watch=" << (mods_watch ? 1 : 0) << "\nnative_modules=" << (native_modules ? 1 : 0)
@@ -3758,6 +3760,9 @@ bool draw_form(StartForm& form) {
                              : form.server_runs_trains
                                  ? tr("No train the server runs ever comes off the rails; handy on routes whose speed limits do not match their curves.")
                                  : tr("No train the server runs ever comes off the rails (its TRAFFIC, nobody's cars); a train a player's openRTS runs derails as before."));
+    // As --no-release-delay (ServerOptions::release_delay).
+    ui::wrapped_checkbox(tr("A route given up before a train keeps its time delay"), &form.release_delay);
+    ImGui::TextWrapped("%s", form.release_delay ? tr("It is let go in 3 min (a shunting one in 1 min), as on the railway.") : tr("It is let go in a few seconds."));
     // The interlocking on the route for the dispatchers' АРМ, as
     // --signalling-route (the user 2026-12-19: the server started from its
     // window had no way to it).
@@ -3874,6 +3879,7 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
         form.server_runs_trains = settings.server_runs_trains;
         form.physical_air = settings.physical_air;
         form.derailment = settings.derailment;
+        form.release_delay = settings.release_delay;
         form.signalling_route = form.signalling_route || settings.signalling_route;
         form.udp_positions = settings.udp_positions;
         form.voice = settings.voice;
@@ -3902,6 +3908,7 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
         // The script mods of --mod over those remembered; --no-mod-watch too.
         if (!settings.mods_watch) form.mods_watch = false;
         if (!settings.derailment) form.derailment = false; // --no-derail
+        if (!settings.release_delay) form.release_delay = false; // --no-release-delay
         if (settings.native_modules) form.native_modules = true;
         if (!settings.mods.empty()) {
             std::string ids;
@@ -4030,6 +4037,7 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
                 chosen.server_runs_trains = form.server_runs_trains;
                 chosen.physical_air = form.physical_air;
                 chosen.derailment = form.derailment;
+                chosen.release_delay = form.release_delay;
                 chosen.signalling_route = form.signalling_route;
                 chosen.udp_positions = form.udp_positions;
                 chosen.voice = form.voice;

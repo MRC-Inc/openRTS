@@ -212,7 +212,8 @@ struct State {
     [[nodiscard]] std::vector<RouteInstanceId> cancelled_with(RouteInstanceId id) const;
     // The route before one in a compound route; null: it is the first, or set alone.
     [[nodiscard]] const RouteInstance* before(RouteInstanceId id) const;
-    // The locked instance set from a signal (not one waiting); null when none.
+    // The locked instance set from a signal (not one waiting); null when none. One a train has used may
+    // still hold its last sections while the next one from the signal stands: the next one then.
     [[nodiscard]] const RouteInstance* from_signal(const Infrastructure& infra, SignalId signal) const;
     [[nodiscard]] const TrainMark* train_in(SectionId section) const;
     [[nodiscard]] std::uint32_t responsible_count(StationId station) const;

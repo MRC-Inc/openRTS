@@ -657,6 +657,23 @@ void test_cancel(const std::shared_ptr<const sim::Line>& line) {
     busy.run(120);
     check(busy.st().instance(set.instance) == nullptr, "after 3 minutes it is released");
     check(busy.said("3 мин"), "the journal names the delay");
+
+    // The server's setting without the delay (testers, 2026-12-26): a train near or not, 4 s.
+    scenario.quick_release = true;
+    Rig quick(line, scenario);
+    quick.run(2);
+    set = quick.command(quick.route("Н", "IП"));
+    near_signal = false;
+    for (int i = 0; i < 9000 && !near_signal; ++i) {
+        quick.run(1);
+        near_signal = !approach.empty() && quick.st().sections[ix(approach.front())].occupancy == Occupancy::occupied;
+    }
+    reply = quick.command(CancelRoute{set.instance});
+    check(near_signal && reply.outcome == Outcome::done && quick.shown("Н") == Aspect::red, "without the delay: the cancel is taken, Н closes");
+    quick.run(30);
+    check(quick.st().instance(set.instance) != nullptr, "without the delay: still locked after 3 s");
+    quick.run(15);
+    check(quick.st().instance(set.instance) == nullptr, "without the delay: released after 4 s with the train at the signal");
 }
 
 // --- Responsible commands
@@ -723,6 +740,108 @@ void test_responsible(const std::shared_ptr<const sim::Line>& line) {
 // throat, its route is not released behind it, and a shunting route onto that track from the other end is
 // refused for the hostile route: that is right. Taken apart by the artificial release, the route was still
 // counted as hostile while any one section of it was left locked, though it held the track no more.
+// Rules 17 (testers, 2026-12-26): a train that has come in and stands short of its track's end holds what
+// is still locked of its route, not the entry signal: a route from the same signal to another track is set
+// as soon as the throat is free, and its aspect and cancel are the new route's.
+void test_used_route_frees_signal(const std::shared_ptr<const sim::Line>& line) {
+    const auto& in = *line->infra;
+    std::size_t pairs = 0, set = 0, already = 0;
+    bool told = false;
+    for (const auto start : in.stations[ix(in.station("Берёзово"))].signals)
+        for (const auto first : in.routes_from(start))
+            for (const auto second : in.routes_from(start)) {
+                const auto& a = in.at(first);
+                const auto& b = in.at(second);
+                if (first == second || a.kind != RouteKind::train || b.kind != RouteKind::train || a.beyond_entry || b.beyond_entry || !a.via.empty() || !b.via.empty()) continue;
+                std::size_t p = 0;
+                while (p < a.sections.size() && p < b.sections.size() && a.sections[p] == b.sections[p]) ++p;
+                // The way they part, and at least one section more of the first before its last.
+                if (p == 0 || p >= b.sections.size() || p + 1 >= a.sections.size()) continue;
+                ++pairs;
+                World world(line->infra, game_settings(), 7);
+                world.set_control(a.station, Control::dsp, 1);
+                Field field;
+                TickOutput out;
+                std::uint64_t next_id = 1;
+                const auto run = [&](int ticks) {
+                    for (int i = 0; i < ticks; ++i) world.tick(field, out);
+                };
+                const auto ask = [&](CommandBody body) {
+                    Command c;
+                    c.id = next_id++;
+                    c.actor = Actor{1, 1, Role::dsp};
+                    c.body = std::move(body);
+                    world.submit(c);
+                    world.tick(field, out);
+                    return out.replies.empty() ? Reply{} : out.replies[0];
+                };
+                const auto request = [&](const RouteId id) {
+                    SetRoute r;
+                    r.start = start;
+                    r.kind = RouteKind::train;
+                    r.route = id;
+                    r.end.section = in.at(id).destination;
+                    return r;
+                };
+                const auto stand_on = [&](const std::vector<SectionId>& sections) {
+                    TrainExtent t;
+                    t.train = static_cast<TrainId>(5);
+                    t.number = "2117";
+                    t.dir = a.dir;
+                    t.standing = true;
+                    for (auto it = a.path.rbegin(); it != a.path.rend(); ++it)
+                        if (std::find(sections.begin(), sections.end(), in.edges[*it].section) != sections.end()) t.edges.push_back(*it);
+                    field.extents = {t};
+                };
+                run(2);
+                const auto one = ask(request(first));
+                if (one.outcome != Outcome::done) continue;
+                run(40);
+                // It runs in, section by section, and stops with its tail just past the parting.
+                for (std::size_t i = 0; i <= p; ++i) {
+                    stand_on(i == 0 ? std::vector{a.sections[0]} : std::vector{a.sections[i], a.sections[i - 1]});
+                    run(2);
+                }
+                const auto held = ask(request(second));
+                check(held.outcome == Outcome::refused && !held.reasons.empty() && held.reasons[0].code != ReasonCode::route_already_set,
+                      a.key + ", then " + b.key + ": with the tail in the throat it is refused for the section, not for the signal: " +
+                          describe(held.reasons, in, &world.state()));
+                stand_on({a.sections[p]});
+                run(2);
+                const auto* used = world.state().instance(one.instance);
+                if (!used || used->phase != Phase::closed_by_train) continue; // the whole of it is released already
+                const auto two = ask(request(second));
+                already += !two.reasons.empty() && two.reasons[0].code == ReasonCode::route_already_set;
+                if (two.outcome != Outcome::done) continue; // the train stands on what the second needs
+                ++set;
+                run(40);
+                const auto* standing = world.state().from_signal(in, start);
+                check(standing && standing->id == two.instance && world.state().instance(one.instance) != nullptr,
+                      b.key + " stands from the signal, " + a.key + " under its train");
+                check(train_aspect(world.state().signals[ix(start)].shown), b.key + ": the signal is open by it");
+                // The reopening is the new route's: the used one is not made whole again under its train.
+                (void)ask(Reopen{start});
+                const auto* old = world.state().instance(one.instance);
+                check(old && old->phase == Phase::closed_by_train && old->progress[0] == 2, a.key + " stays as its train has left it");
+                (void)ask(CancelRoute{two.instance});
+                run(60);
+                check(world.state().instance(two.instance) == nullptr && world.state().instance(one.instance) != nullptr,
+                      "the cancel takes " + b.key + " and leaves the used route");
+                // Asked again while its cancel runs: refused for the sections, not as set already.
+                if (!told) {
+                    told = true;
+                    const auto again = ask(request(second));
+                    run(40);
+                    (void)ask(CancelRoute{again.instance});
+                    const auto meanwhile = ask(request(second));
+                    check(meanwhile.outcome == Outcome::refused && !meanwhile.reasons.empty() && meanwhile.reasons[0].code == ReasonCode::section_locked,
+                          "a route asked while the one from its signal is being cancelled: " + describe(meanwhile.reasons, in, &world.state()));
+                }
+            }
+    std::printf("used routes: %zu pairs from one signal, %zu set past the standing train, %zu refused for the signal\n", pairs, set, already);
+    check(pairs > 0 && set > 0 && already == 0, "a used route keeps no signal shut");
+}
+
 void test_released_route(const std::shared_ptr<const sim::Line>& line) {
     const auto lock_of = [](const Rig& rig, const std::string& name) { return rig.st().sections[ix(rig.section(name))].locked_by; };
     const auto occupied = [](const Rig& rig, const std::string& name) {
@@ -4204,6 +4323,7 @@ int main(int argc, char** argv) {
     test_cancel(loaded.line);
     test_responsible(loaded.line);
     test_released_route(loaded.line);
+    test_used_route_frees_signal(loaded.line);
     test_invitation(loaded.line);
     test_direction(loaded.line);
     test_control(loaded.line);

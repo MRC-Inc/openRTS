@@ -596,6 +596,15 @@ A route's life, each step a function with its test:
    with cars left standing there, the route stays locked as before, for
    the artificial release. Where a shunting route ends is not changed by
    this: at the next signal facing the move, on a track or at a buffer.
+   **The signal is free before the route is** (rules 17; testers,
+   2026-12-26): a route its train has used holds the sections and switches
+   it still has locked and no longer its signal, so another route from the
+   same signal is set as soon as what it runs over is free (before: refused
+   as already set until the last section was released, and a train standing
+   short of its track's end kept the entry signal shut for the other
+   tracks). Of the two the signal shows the new one, and `Reopen` and a
+   cancel by the signal are its. A route asked while one from its signal is
+   being cancelled is refused, or waits in the queue, for its sections.
 8. **Ended** when the last section frees. Under auto working the route locks
    again at once as a **new instance** of the same series; the old
    instance's id is never reused.

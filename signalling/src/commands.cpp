@@ -267,7 +267,10 @@ void World::Impl::check(const Route& r, bool invitation, RouteInstanceId self, s
         return inst ? ref(inst->route) : ObjectRef{};
     };
     if (st.signals[ix(r.start)].blocked) reasons.push_back(reason(ReasonCode::signal_blocked, ref(r.start)));
-    if (const auto* other = st.from_signal(in, r.start); other && other->id != self) {
+    // A route its train has used, or one being cancelled, does not hold the signal, only the sections and
+    // switches it still has: those are looked at below, one by one (rules 17).
+    if (const auto* other = st.from_signal(in, r.start);
+        other && other->id != self && other->phase != Phase::closed_by_train && other->phase != Phase::cancelling) {
         // Nothing else matters: its sections are that route's own.
         reasons.push_back(reason(ReasonCode::route_already_set, ref(other->route), ref(r.start)));
         return;
@@ -1172,8 +1175,9 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                 touch(c.station);
             },
             [&](const Reopen& c) {
+                const auto* standing = st.from_signal(in, c.signal);
                 for (auto& inst : st.routes) {
-                    if (inst.phase == Phase::waiting || in.at(inst.route).start != c.signal) continue;
+                    if (!standing || inst.id != standing->id) continue;
                     if (inst.phase == Phase::closed_by_train) {
                         std::fill(inst.progress.begin(), inst.progress.end(), static_cast<std::uint8_t>(0));
                         inst.phase = Phase::locked_full;

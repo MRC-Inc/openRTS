@@ -84,6 +84,7 @@ struct Scenario {
     std::uint64_t seed = 1;
     bool professional = false; // the rules
     bool dnc_bot = false;      // a ДНЦ sits on the line (the simulator's bot)
+    bool quick_release = false; // a route given up or released by hand is let go in seconds, a train at its signal or not (`release_delay: false`)
     bool no_beyond_consent = false; // «Выезд за входной» without the two consents (Settings::beyond_consent off; `beyond_consent: false`)
     // The trains run as trains do (format 3 on): each by its own strength (its kind, mass and power:
     // timetables/running.hpp), by the line's speed limits and grades where the line has them
