@@ -97,6 +97,9 @@ public:
     // A signal's unit of the route's signals (by SignalId's number); nothing:
     // the automatic block's, or a border made here.
     [[nodiscard]] std::optional<std::uint32_t> unit_of(std::uint32_t signal) const;
+    // The units of the game's train signals on a route's way (by RouteId's number) that the
+    // interlocking has no signal for: they open and close with the route.
+    [[nodiscard]] std::vector<std::uint32_t> units_along(std::uint32_t route) const;
     // The server's map console: what the interlocking offers at a signal of the game (by its item
     // of the track database) and at a junction. Its choices are the commands the consoles give,
     // asked as the server; the answer is for the window's log. Nothing: not the interlocking's.

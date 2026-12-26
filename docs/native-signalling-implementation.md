@@ -2870,6 +2870,20 @@ option nothing of the server changes (its messages, its saves, its tick).
   leaves automatic are not touched. So what the console shows and what
   the mast shows may differ in the aspect (the interlocking's own, the
   RTS script's) until stage 5; open and closed agree.
+  *Train signals without a name on a route's way* (2026-12-26): the
+  derivation leaves a nameless signal out, and on Kuban such a one, the
+  cab signal's board (`T_Head_ALSO`, no lamps, manual), stands at the
+  border of a station where a stretch run by the cab signal begins. A
+  departure from the console opened the exit signal alone, and the block
+  behind it had the code of a closed signal, КЖ (testers:
+  Староминская-Тимашевская to Албаши). A train route now opens the
+  manual ones on its locked edges, facing its way, with its own signal
+  (`find_unnamed`, `open_along`): units with a train head, a type that
+  has APPROACH_1 or better, not within 10 m of a signal the interlocking
+  has. Such a unit closes at the train's head, as any open one, or with
+  the route's cancel; the exit signal closing before it leaves it open.
+  Seven on Kuban, three on Pavlovsk's ИВЦЖТ, none on Uspensk and
+  Novokuznetsk. The invitation and the shunting white do not open them.
 - *Trains.* Number and kind from the server's train list: the kind by the
   number the CIS way (1–998 passenger, 6001–6998 and 7001–7998 suburban,
   1001–3998 freight), else by the train's subtype.

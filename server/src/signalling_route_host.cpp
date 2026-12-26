@@ -101,6 +101,15 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
     };
     std::vector<Lamp> lamps;
     std::size_t lamps_bound = 0, points_bound = 0;
+    // The game's train signals on the ways of the train routes that the interlocking has no signal
+    // for (find_unnamed): by RouteId, their units. And those a route has open.
+    std::vector<std::vector<std::uint32_t>> on_way;
+    std::size_t on_ways = 0;
+    struct AlongOpen {
+        sg::RouteInstanceId route = sg::RouteInstanceId::none;
+        std::uint32_t unit = 0;
+    };
+    std::vector<AlongOpen> along_open;
     // The map console's picks: a signal by its item of the track database, a switch by its junction.
     std::map<std::uint32_t, std::function<void(std::uint32_t, std::string)>> local; // the consoles attached by hand (the tests')
     std::map<std::uint32_t, sg::SignalId> by_item;
@@ -201,8 +210,84 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                 }
             }
         }
+        find_unnamed();
         edge_taken.assign(in.edges.size(), 0);
         section_taken.assign(in.sections.size(), 0);
+    }
+
+    // A train signal without a name stands on some routes' ways: on Kuban the cab signal's board
+    // (T_Head_ALSO, no lamps) at the station's border where a stretch without masts begins, manual in
+    // the route database. The interlocking leaves such a one out, so its departure opened the exit
+    // signal alone and the block behind it had the code of a closed signal, КЖ (testers 2026-12-26:
+    // Староминская-Тимашевская to Албаши; seven such places on Kuban). A train route opens them with
+    // its own signal. Only those on the route's locked edges, facing its way; not a mast's second unit
+    // beside a signal the interlocking has (it would light a closed one).
+    void find_unnamed() {
+        on_way.assign(infra().routes.size(), {});
+        on_ways = 0;
+        if (!signals || !signals->dispatched()) return;
+        const auto& in = infra();
+        const auto& b = line->binding;
+        constexpr double beside_m = 10.0;
+        std::set<std::uint32_t> known;
+        for (const auto& items : b.signal_items)
+            for (const auto item : items)
+                if (const auto unit = signals->unit_of_item(item)) known.insert(*unit);
+        const auto& heads = signals->heads();
+        std::map<std::pair<std::uint32_t, bool>, std::vector<double>> known_at;
+        for (const auto& h : heads) {
+            const auto unit = h.placed ? signals->unit_of_item(h.track_item) : std::nullopt;
+            if (unit && known.contains(*unit)) known_at[{h.node, h.forward}].push_back(h.offset);
+        }
+        std::map<std::pair<std::uint32_t, std::int8_t>, std::vector<std::uint32_t>> by_edge; // the edge and the way it faces
+        std::set<std::uint32_t> found;
+        for (const auto& h : heads) {
+            if (!h.placed || !h.type || h.type->function != formats::SignalFunction::normal) continue;
+            // A train's: its type can tell it to go on (not a shunting signal's red and white, a stop or a way marker).
+            if (std::none_of(h.type->aspects.begin(), h.type->aspects.end(), [](const auto& a) { return a.aspect >= formats::SignalAspect::approach_1; })) continue;
+            const auto unit = signals->unit_of_item(h.track_item);
+            if (!unit || known.contains(*unit) || found.contains(*unit)) continue;
+            const auto pieces = b.pieces.find(h.node);
+            if (pieces == b.pieces.end()) continue;
+            const auto span = std::find_if(pieces->second.begin(), pieces->second.end(),
+                                           [&](const sg::RouteBinding::Span& s) { return h.offset >= s.from && h.offset <= s.to; });
+            if (span == pieces->second.end()) continue;
+            const auto beside = known_at.find({h.node, h.forward});
+            if (beside != known_at.end() && std::any_of(beside->second.begin(), beside->second.end(), [&](const double at) { return std::abs(at - h.offset) < beside_m; })) continue;
+            found.insert(*unit);
+            by_edge[{span->edge, span->forward == h.forward ? std::int8_t{+1} : std::int8_t{-1}}].push_back(*unit);
+        }
+        std::set<std::uint32_t> used;
+        for (std::size_t r = 0; r < in.routes.size(); ++r) {
+            const auto& route = in.routes[r];
+            if (route.kind != sg::RouteKind::train) continue;
+            for (const auto edge : route.path)
+                if (const auto it = by_edge.find({edge, route.dir}); it != by_edge.end()) {
+                    on_way[r].insert(on_way[r].end(), it->second.begin(), it->second.end());
+                    used.insert(it->second.begin(), it->second.end());
+                }
+        }
+        on_ways = used.size();
+    }
+
+    // They open with the route's signal and stay open till the train's head is past them (their units
+    // close by themselves) or the route is given up; the route's own signal closes long before that.
+    void open_along(const sg::SignalId signal) {
+        const auto* inst = state().from_signal(infra(), signal);
+        if (!inst) return;
+        for (const auto unit : on_way[ix(inst->route)]) {
+            if (signals->unit_mode(unit) != simulation::UnitMode::manual || signals->unit_pinned(unit)) continue;
+            signals->set_unit_mode(unit, simulation::UnitMode::open);
+            along_open.push_back({inst->id, unit});
+        }
+    }
+    void close_along() {
+        std::erase_if(along_open, [&](const AlongOpen& a) {
+            const auto* inst = state().instance(a.route);
+            if (inst && inst->phase != sg::Phase::cancelling && inst->phase != sg::Phase::ended && inst->phase != sg::Phase::refused) return false;
+            if (signals->unit_mode(a.unit) == simulation::UnitMode::open) signals->set_unit_mode(a.unit, simulation::UnitMode::manual);
+            return true;
+        });
     }
 
     void say(const sg::StationId station, const std::string& text) {
@@ -343,13 +428,15 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                                                 in.switches[i].number.c_str(), static_cast<unsigned>(p.junction)));
         }
         if (!signals) return;
+        close_along();
         std::sort(signals_changed.begin(), signals_changed.end());
         signals_changed.erase(std::unique(signals_changed.begin(), signals_changed.end()), signals_changed.end());
         for (const auto id : signals_changed) {
+            const auto shown = st.signals[ix(id)].shown;
+            if (permissive(shown) && shown != sg::Aspect::white && shown != sg::Aspect::invitation) open_along(id);
             auto& lamp = lamps[ix(id)];
             if (!lamp.unit) continue;
             const auto unit = *lamp.unit;
-            const auto shown = st.signals[ix(id)].shown;
             const auto mode = signals->unit_mode(unit);
             if (permissive(shown)) {
                 // The dispatcher's own pick of an aspect stays; a unit open or automatic already shows its own.
@@ -1396,6 +1483,8 @@ std::unique_ptr<SignallingRouteHost> SignallingRouteHost::start(GameServer& game
     lines.push_back(trf("the interlocking on the route: %zu stations, %zu routes, %zu switches (%zu on the game's junctions), %zu signals (%zu "
                         "open and close the game's); built in %.0f ms",
                         in.stations.size(), in.table_routes(), in.switches.size(), impl.points_bound, in.signals.size(), impl.lamps_bound, impl.built_ms));
+    if (impl.on_ways != 0)
+        lines.push_back(trf("the interlocking on the route: %zu train signals of the game without a name stand on its routes: they open and close with them", impl.on_ways));
     if (!signals || !signals->dispatched())
         lines.push_back(tr("the interlocking on the route: the route's signals are not the server's to run, the game's signals stay as they are"));
     if (impl.consoles_note.empty())
@@ -1440,6 +1529,10 @@ std::optional<SignallingRouteHost::Junction> SignallingRouteHost::junction_of(co
 
 std::optional<std::uint32_t> SignallingRouteHost::unit_of(const std::uint32_t signal) const {
     return signal < impl_->lamps.size() ? impl_->lamps[signal].unit : std::nullopt;
+}
+
+std::vector<std::uint32_t> SignallingRouteHost::units_along(const std::uint32_t route) const {
+    return route < impl_->on_way.size() ? impl_->on_way[route] : std::vector<std::uint32_t>{};
 }
 
 std::size_t SignallingRouteHost::switches_bound() const noexcept {

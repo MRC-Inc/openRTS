@@ -1128,6 +1128,8 @@ std::span<const TextPair> signalling_texts() {
          "централизация на маршруте: %s"},
         {"the interlocking on the route: %zu stations, %zu routes, %zu switches (%zu on the game's junctions), %zu signals (%zu open and close the game's); built in %.0f ms",
          "централизация на маршруте: станций %zu, маршрутов %zu, стрелок %zu (из них %zu привязано к стрелкам игры), светофоров %zu (из них %zu открывают и закрывают сигналы игры); построена за %.0f мс"},
+        {"the interlocking on the route: %zu train signals of the game without a name stand on its routes: they open and close with them",
+         "централизация на маршруте: на путях её маршрутов %zu поездных светофоров игры без имени: они открываются и закрываются вместе с маршрутами"},
         {"the interlocking on the route: the route's signals are not the server's to run, the game's signals stay as they are",
          "централизация на маршруте: сигналами маршрута сервер не управляет, сигналы игры остаются как есть"},
         // The consoles on a real route; «Выезд за входной» (2026-12-18).

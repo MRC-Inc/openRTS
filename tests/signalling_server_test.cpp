@@ -422,6 +422,75 @@ void run(const std::filesystem::path& root) {
     }
     check(ran, "a train ran in by a route set at the server's console (" + std::to_string(tried) + " tried)");
 
+    // The game's train signals on a route's way that the interlocking has no signal for: on Kuban the
+    // cab signal's boards at the borders of the stations, manual. They open with the exit signal, the
+    // block behind it has a code that lets the train go, and close with the route (testers 2026-12-26).
+    {
+        std::map<std::uint32_t, sg::RouteId> by_unit; // a route of each: the first that can be set now
+        std::set<std::uint32_t> boards;
+        for (std::size_t i = 0; i < in.routes.size(); ++i)
+            for (const auto unit : host->units_along(static_cast<std::uint32_t>(i))) {
+                boards.insert(unit);
+                check(in.routes[i].kind == sg::RouteKind::train, "only a train route opens them");
+                if (by_unit.contains(unit)) continue;
+                sg::SetRoute ask;
+                ask.start = in.routes[i].start;
+                ask.kind = in.routes[i].kind;
+                ask.route = static_cast<sg::RouteId>(i);
+                if (host->unit_of(static_cast<std::uint32_t>(ix(ask.start))) && host->world().preview(ask).reasons.empty()) by_unit.emplace(unit, ask.route);
+            }
+        std::cout << "signalling server: " << boards.size() << " signals without a name on the routes' ways, " << by_unit.size() << " tried\n";
+        check(boards.size() == 7, "the boards at the borders of Kuban's stations are found (" + std::to_string(boards.size()) + ")");
+        check(by_unit.size() == boards.size(), "and each has a route that can be set");
+        bool driven = false;
+        for (const auto& [unit, id] : by_unit) {
+            const auto& r = in.at(id);
+            const auto& name = in.at(r.station).name;
+            const auto what = name + ", " + r.name;
+            const auto exit = *host->unit_of(static_cast<std::uint32_t>(ix(r.start)));
+            check(signals.unit_mode(unit) == simulation::UnitMode::manual && signals.unit_aspect(unit) <= formats::SignalAspect::stop_and_proceed, what + ": the board is closed with no route");
+            (void)host->map_route(static_cast<std::uint32_t>(ix(id)));
+            rig.run(14.0);
+            check(permissive_now(host->world().state(), r.start) && signals.unit_mode(exit) == simulation::UnitMode::open, what + ": the exit signal is open");
+            check(signals.unit_mode(unit) == simulation::UnitMode::open && signals.unit_aspect(unit) >= formats::SignalAspect::approach_1,
+                  what + ": and the board with it (aspect " + std::to_string(static_cast<int>(signals.unit_aspect(unit))) + ")");
+            // A train leaves by the first of them: its exit signal closes at its head, the board stays open till the head is there.
+            if (!driven) {
+                driven = true;
+                const auto& at = signals.heads()[signals.unit_heads(exit).front()];
+                simulation::TrackTraveller back(network, at.node, at.offset, !at.forward);
+                auto made = back.move(40.0).ok() ? server::train_on_path(*route, "ED9M-0032 8 vag", "Краснодар-1 п.4 (платф) - Староминская п.3 (платф)", 6101, error) : std::nullopt;
+                const auto added = made ? game.add_train(std::move(*made), error) : std::nullopt;
+                check(added.has_value(), "the train that leaves is made: " + error);
+                std::uint32_t train = added.value_or(0);
+                if (added) (void)server::replace_train(game, *route, *added, simulation::TrackLocation{back.node(), back.offset(), !back.forward()}, std::nullopt, &train);
+                rig.run(0.5);
+                check(game.set_kind(train, 2, error) && game.traffic_go(train, true, error), "it goes: " + error);
+                bool closed = false, between = true, passed = false, released = false;
+                for (int step = 0; step < 12000 && !(passed && released); ++step) {
+                    rig.step();
+                    closed = closed || signals.unit_mode(exit) == simulation::UnitMode::manual;
+                    if (closed && !passed && signals.unit_mode(unit) == simulation::UnitMode::manual) {
+                        passed = true;
+                        // Closed by the head at it, not by the route.
+                        between = host->world().state().from_signal(in, r.start) != nullptr;
+                    }
+                    released = released || (passed && host->world().state().from_signal(in, r.start) == nullptr);
+                }
+                check(closed && passed && between, what + ": the exit signal closes at the train's head, the board later, when the head has come to it");
+                check(released, what + ": the route is released behind the train");
+                game.remove_train(train, error);
+                rig.run(2.0);
+            } else {
+                (void)host->map_cancel(signals.unit_items(exit).front());
+                rig.run(8.0);
+            }
+            check(host->world().state().from_signal(in, r.start) == nullptr, what + ": the route is gone");
+            check(signals.unit_mode(unit) == simulation::UnitMode::manual && signals.unit_aspect(unit) <= formats::SignalAspect::stop_and_proceed, what + ": the board is closed again");
+        }
+        check(driven, "a train left past a board");
+    }
+
     // Another way than the main one by its variant button (signalling/variants.hpp), at the same console:
     // the route set is that way, and the game's switches lie by it.
     {
