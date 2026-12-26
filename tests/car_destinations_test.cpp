@@ -297,6 +297,45 @@ void route_without() {
     check(net::write_placement(server::standing_placement(game)).find("destination") == std::string::npos, "nor saved");
 }
 
+// A car whose WagonType gives no limit, full by its loaded pair's load
+// (docs/cargo.md, "A car's weight limit") long before its room: loaded for
+// the server as for the player who loaded it.
+void full_by_weight() {
+    auto network = station();
+    auto limited = wagon();
+    limited.pair_load = 30000.0f;
+    const auto plain = wagon();
+    Recorder rec;
+    server::ServerOptions options;
+    options.route_id = "testroute";
+    options.protocol = 2;
+    server::GameServer game(rec, options, *network, nullptr);
+    game.set_industries(made_up(*network));
+    std::string error;
+    double now = 0.0;
+    game.tick(now);
+    const auto pass = [&](const double seconds) {
+        for (double t = 0.0; t < seconds; t += 0.25) game.tick(now += 0.25);
+    };
+    const auto a = game.add_train(rake(limited, {u"t\\gondola.wag"}, 700.0, 2001), error);
+    check(a.has_value(), "a car with a pair: " + error);
+    const auto b = game.add_train(rake(plain, {u"t\\gondola.wag"}, 300.0, 2003), error);
+    check(b.has_value(), "a car without: " + error);
+    if (!a || !b) return;
+    pass(1.5);
+    const auto gravel = formats::CargoKinds{}.find(std::string_view("gravel"))->code;
+    // Of 50 m³ of its room.
+    const auto poured = [&](const float mass) { return net::placement_cargo(std::vector<simulation::CarLoad>{{.cargo = gravel, .area = 1, .volume = mass / 1750.0f, .mass = mass}}); };
+    game.set_train_cargo(*a, {poured(20000.0f)});
+    game.set_train_cargo(*b, {poured(30000.0f)});
+    pass(1.5);
+    check(text(game.cars_going(*a)) == "1 " + quarry + " x1; ", "20 t of 30: still to be loaded: " + text(game.cars_going(*a)));
+    check(text(game.cars_going(*b)) == "1 " + quarry + " x1; ", "30 t with no limit: still to be loaded: " + text(game.cars_going(*b)));
+    game.set_train_cargo(*a, {poured(30000.0f)});
+    pass(1.5);
+    check(text(game.cars_going(*a)) == "2 " + trestle + " x1; ", "30 t of 30: to the trestle: " + text(game.cars_going(*a)));
+}
+
 // Kuban: the server's own reading of its world, a consist of the installation
 // put where the route's quarry is not, the console's command.
 void content(const std::string& root) {
@@ -354,6 +393,7 @@ int main(int argc, char* argv[]) {
         content(argv[1]);
     } else {
         network_game();
+        full_by_weight();
         route_without();
     }
     if (failures == 0) std::cout << "car destinations: ok\n";

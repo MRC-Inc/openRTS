@@ -62,6 +62,7 @@ struct ConsistCarInfo {
     bool has_engine = false;
     float length{}, mass{}; // m, kg
     float width{}, height{}; // m
+    float pair_load{};       // kg: formats::WagonDefinition::pair_load
     int axles{};
     std::string shape;      // as its file names it ("" none)
     bool shape_there = false;
@@ -144,7 +145,8 @@ struct ConsistLoad {
 };
 [[nodiscard]] ConsistLoad consist_load(const ConsistCargo& cargo, const formats::ConsistCar& car, const ConsistCarInfo& info,
                                        const formats::ConsistFreight& freight);
-// The most a car may carry by its loading description, kg (0: not said).
+// The most a car may carry by its loading description, else by its loaded
+// pair (simulation::CarCargo::mass_limit), kg (0: not said).
 [[nodiscard]] double load_limit(const ConsistCargo& cargo, const formats::ConsistCar& car, const ConsistCarInfo& info);
 // A car full of a kind: as much as a loader would pour (its room, no more
 // than its limit); a car no pickup pours into: the kind alone, 1 t.

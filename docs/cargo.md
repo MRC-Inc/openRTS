@@ -110,6 +110,56 @@ points and fill twice as fast, or by none):
   v2 on (`net-protocol-v2.md`: all motion on the server, cargo with one
   writer), the server computes the pickups and the clients show them.
 
+## A car's weight limit
+
+RTS caps a car's load by its WagonType's `MaximumWeight` (kg per m³ of its
+Size box). The installation gives one to hoppers, gondolas and dump cars and
+to no tank car: RTS fills a tank by its volume alone, `Capacity` of the Size
+box, and that box holds the frame and the bogies too. `rzFr_Tanker-0007e`,
+67 t by the plate on its side, took 112 t of water (testers, 2026-12-26).
+
+**Here openRTS departs from RTS** (2026-12-26). The content keeps a freight
+car twice, empty and loaded: two files of one folder that differ in the last
+letter, `rzFr_Tanker-0007e.wag` (24 t) and `rzFr_Tanker-0007f.wag` (92 t). A
+car poured into (its WagonType takes PILE, LIQUID or GAS) with no
+`MaximumWeight` of its own takes no more than its loaded pair carries, the
+difference of the two masses: 68 t.
+
+- **What it goes by:** the two files, not the car's name or type; their
+  masses with their companions (`.rtswag`, a mod's `.wag.openrts`). A
+  `MaximumWeight` in RTSCargo.dat or RTSCargoCustom.dat comes first: a pack
+  can so give its cars any limit. No pair: as in RTS.
+- **A pair that is not the car full** gives none: one whose load is under
+  half of the empty car's own mass (a refrigerated section's machinery car
+  has 10 t on 52.5, a flat car with a bulldozer 6.4 on 21), or over five
+  times it (a mistake in a file). The cars poured into have from 0.7 (tanks
+  for liquefied gas) to 3.6 of their mass.
+- **Cars only a crane loads** (flat, covered, refrigerated) keep having
+  none: a cargo object is put whole, with a mass of its own, and their loaded
+  file is one cargo of many. The installation's refrigerated cars, 31 t by
+  their pairs, would refuse the meat (49 t) and the furniture (45 t) of its
+  RTSObjects.dat. An object for tank cars (there the ammonia, 57.5 t) is held
+  to the limit as one put on a gondola is to its own: "Wagon maximum weight
+  limit reached" on a tank that carries less.
+- **The volume stays RTS's.** The car is full when the first of the two is
+  reached: the pickup says so and goes to the next car, the percent is 100,
+  the car's destination changes. "Cargo information" of a full
+  `rzFr_Tanker-0007e`: 100 %, 68 t, 68 of 112.36 m³.
+- **A load over the limit is kept**: a save's or a placement's from before,
+  a consist's own, an older openRTS's in a network game. Its percent is over
+  100, no pickup adds to it, any unloads it.
+- **In a network game** the player's openRTS loads the car by their files, the
+  server counts it as loaded by its own, both by this rule. openRTS 0.79.0
+  and older fills by the volume on any server, and what it sends is kept; a
+  server of 0.79.0 or older sees such a tank as partly filled, and its
+  destination stays "Loading" though it is full.
+
+In the installation it is 50 tank cars, from 22.7 t (`zdsFr_Tanker-0006e` to
+`-0010e`) to 73.9 t (`mdd_tanker-010e`), and no other car
+(`openrts_loaded_pair_test <installation>` lists them). openRTS:
+`formats::loaded_pair_load`, `WagonDefinition::pair_load`,
+`simulation::CarCargo::mass_limit`; `tests/loaded_pair_test.cpp`.
+
 ## Loaded from the start
 
 A consist's cars can come loaded, and the pickups work that load as any

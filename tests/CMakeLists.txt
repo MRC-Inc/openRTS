@@ -548,6 +548,16 @@ openrts_configure_target(openrts_consist_cargo_test)
 target_link_libraries(openrts_consist_cargo_test PRIVATE openrts_net_world openrts_net openrts_simulation openrts_formats)
 add_test(NAME openrts.consist_cargo COMMAND openrts_consist_cargo_test)
 
+# A car's weight limit from its loaded pair, *e.wag and *f.wag (docs/cargo.md,
+# "A car's weight limit"); with the content, the cars that get one.
+add_executable(openrts_loaded_pair_test loaded_pair_test.cpp)
+openrts_configure_target(openrts_loaded_pair_test)
+target_link_libraries(openrts_loaded_pair_test PRIVATE openrts_industry openrts_net_world openrts_net openrts_simulation openrts_formats openrts_core)
+add_test(NAME openrts.loaded_pair COMMAND openrts_loaded_pair_test)
+if(OPENRTS_TEST_ROOT)
+    add_test(NAME openrts.content.loaded_pair COMMAND openrts_loaded_pair_test "${OPENRTS_TEST_ROOT}")
+endif()
+
 # A pickup's several points at once (docs/cargo.md, "Several points"): a car
 # at each point, one point a car, the stock and the whole rate shared fairly,
 # no flicker at the edge, the same whatever order the cars come in.

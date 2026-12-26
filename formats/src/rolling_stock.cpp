@@ -772,6 +772,24 @@ core::VirtualPath wagon_path(const std::string_view folder, const std::string_vi
     return core::VirtualPath::parse(text).value_or(core::VirtualPath{});
 }
 
+std::string loaded_pair_name(const std::string_view name) {
+    if (name.size() < 2 || (name.back() != 'e' && name.back() != 'E')) return {};
+    std::string pair(name);
+    pair.back() = name.back() == 'e' ? 'f' : 'F';
+    return pair;
+}
+
+float loaded_pair_load(const float empty_mass, const float loaded_mass) noexcept {
+    // The load of a full freight car by its own mass: 0.7 (a tank for
+    // liquefied gas) to 3.6 (a narrow gauge one) among the installed pairs of
+    // the cars poured into. Less than the first: a car with a little on it (a
+    // refrigerated section's machinery car 0.2, a flat car with a bulldozer
+    // 0.3), not a full one; more than the second: a mistake in a file.
+    constexpr float least = 0.5f, most = 5.0f;
+    const float load = loaded_mass - empty_mass;
+    return empty_mass > 0.0f && load >= empty_mass * least && load <= empty_mass * most ? load : 0.0f;
+}
+
 namespace {
 
 // Name ( "..." ) of the Engine block, else the Wagon block, in the file's
@@ -922,6 +940,10 @@ WagonDefinition load_wagon_with(const core::Vfs& vfs, const std::string_view fol
             brakes.distributor_error = brakes.distributor_script + ": " + (script_error.empty() ? "not found" : script_error);
         }
     }
+    // openRTS: what its loaded pair carries, the pair's mass read as any
+    // car's (its name ends otherwise: it looks for no pair of its own).
+    if (const auto pair = engine ? std::string{} : loaded_pair_name(name); !pair.empty() && vfs.exists(wagon_path(folder, pair, false)))
+        wagon.pair_load = loaded_pair_load(wagon.mass, load_wagon(vfs, folder, pair, false).mass);
     return wagon;
 }
 

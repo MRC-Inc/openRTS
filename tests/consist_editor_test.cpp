@@ -202,6 +202,20 @@ void settings(const openrts::core::Vfs& vfs) {
     // Loads. The gondola: 0.5 of 3 x 4 x 14 m by volume, 500 kg/m³ of it: 84 t.
     const auto empty_mass = model.totals().mass;
     check(std::abs(editor::load_limit(model.cargo(), model.cars()[1], model.infos()[1]) - 84000.0) < 1.0, "the gondola's limit");
+    {
+        // A tank whose description gives no limit: its loaded pair's load
+        // (docs/cargo.md, "A car's weight limit").
+        editor::ConsistCargo cargo;
+        cargo.cars.wagons.push_back({.name = "Tanker", .filenames = {"tank-1e.wag"}, .loading = formats::cargo_liquid, .capacity = 0.618f});
+        const formats::ConsistCar tank{.name = "tank-1e", .folder = "Tank"};
+        editor::ConsistCarInfo info{.file_there = true, .length = 12.02f, .mass = 24000.0f, .width = 3.26f, .height = 4.64f};
+        const auto& water = *cargo.kinds.find(std::string_view("water"));
+        check(editor::load_limit(cargo, tank, info) == 0.0 && editor::full_load(cargo, tank, info, water).mass > 112000.0f, "no pair: full by its volume");
+        info.pair_load = 68000.0f;
+        const auto full = editor::full_load(cargo, tank, info, water);
+        check(std::abs(editor::load_limit(cargo, tank, info) - 68000.0) < 1.0 && std::abs(full.mass - 68000.0f) < 200.0f && std::abs(full.volume - 68.0f) < 0.2f,
+              "its pair's load: " + std::to_string(full.mass) + " kg, " + std::to_string(full.volume) + " m3");
+    }
     const auto suitable = editor::kinds_for(model.cargo(), editor::car_loading(model.cargo(), model.cars()[1]));
     check(!suitable.empty() && std::any_of(suitable.begin(), suitable.end(), [](const auto* kind) { return kind->id == "coal"; }), "coal goes into it");
     check(editor::kinds_for(model.cargo(), nullptr).empty(), "nothing into a car with no loading");

@@ -56,7 +56,8 @@ enum class CargoPlacement : std::uint8_t { center, front, back, manual };
 class CarCargo {
 public:
     CarCargo() = default;
-    CarCargo(const formats::WagonCargoDescription* description, std::array<float, 3> size);
+    // `pair_load`: what its loaded pair carries, kg (WagonDefinition::pair_load).
+    CarCargo(const formats::WagonCargoDescription* description, std::array<float, 3> size, float pair_load = 0.0f);
 
     [[nodiscard]] const formats::WagonCargoDescription* description() const noexcept { return description_; }
     [[nodiscard]] bool loadable() const noexcept { return description_ != nullptr; }
@@ -71,10 +72,12 @@ public:
     // How much bulk of `kind` it takes yet, m³ (into `area`, 0 anywhere): its
     // room left, capped by its mass limit (what move_bulk would move).
     [[nodiscard]] float space_for(const formats::CargoKind& kind, int area = 0) const;
-    // How full, 0..100 (RTS's percent, by volume or by mass, the larger).
+    // How full, 0..100 (RTS's percent, by volume or by mass, the larger);
+    // over 100: loaded over its limit (a consist's load, an old save's).
     [[nodiscard]] float fill_percent() const;
-    // The load's mass and its limit (MaximumWeight times the Size box; 0
-    // none).
+    // The load's mass and its limit: MaximumWeight times the Size box; a car
+    // poured into whose WagonType gives none, its loaded pair's load
+    // (openRTS's own, docs/cargo.md, "A car's weight limit"); 0 none.
     [[nodiscard]] float load_mass() const;
     [[nodiscard]] float mass_limit() const;
     // The area a bulk load falls in at car-local z (with `margin`), 1..n; 0
@@ -126,6 +129,7 @@ private:
 
     const formats::WagonCargoDescription* description_ = nullptr;
     std::array<float, 3> size_{}; // width, height, length
+    float pair_load_{};           // kg, 0 none
     std::vector<CarLoad> loads_;
 };
 // For the reflection (car_reflect.cpp): the loads (loads(), restore()); read

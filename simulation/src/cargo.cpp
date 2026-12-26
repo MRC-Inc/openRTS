@@ -31,8 +31,8 @@ constexpr float standing_speed = 0.05f;
 
 } // namespace
 
-CarCargo::CarCargo(const formats::WagonCargoDescription* description, std::array<float, 3> size)
-    : description_(description), size_(size) {}
+CarCargo::CarCargo(const formats::WagonCargoDescription* description, std::array<float, 3> size, const float pair_load)
+    : description_(description), size_(size), pair_load_((std::max)(pair_load, 0.0f)) {}
 
 std::uint32_t CarCargo::loading() const noexcept {
     if (!description_) return 0;
@@ -78,7 +78,15 @@ float CarCargo::load_mass() const {
 }
 
 float CarCargo::mass_limit() const {
-    return description_ && description_->maximum_weight > 0.0f ? description_->maximum_weight * box_volume() : 0.0f;
+    if (!description_) return 0.0f;
+    if (description_->maximum_weight > 0.0f) return description_->maximum_weight * box_volume();
+    // openRTS's own (RTS: no limit): the volume alone is a part of the Size
+    // box, frame and bogies in it, and a tank of 67 t took 112 t of water
+    // (testers, 2026-12-26). Only a car poured into: a crane's pieces have
+    // masses of their own, and a loaded pair of a flat or a covered car is
+    // one cargo of many, not the most it bears.
+    constexpr std::uint32_t poured = formats::cargo_pile | formats::cargo_liquid | formats::cargo_gas;
+    return (loading() & poured) != 0 ? pair_load_ : 0.0f;
 }
 
 float CarCargo::fill_percent() const {

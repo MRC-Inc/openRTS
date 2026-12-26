@@ -36,7 +36,11 @@ CarDestinations::Loaded CarDestinations::loaded(const Train& train) const {
         const auto& record = (*train.cars)[i];
         auto file = net::to_utf8(record.file);
         if (const auto slash = file.find_last_of("\\/"); slash != std::string::npos) file.erase(0, slash + 1);
-        out.cargo[i] = simulation::CarCargo(cars_.route().descriptions.find(file), {record.width, record.height, record.length});
+        // Its loaded pair's load as the server's files have it: full here is
+        // full at the player who loads it.
+        const auto* definition = train.run && i < train.run->cars().size() ? train.run->cars()[i].definition : nullptr;
+        out.cargo[i] = simulation::CarCargo(cars_.route().descriptions.find(file), {record.width, record.height, record.length},
+                                            definition ? definition->pair_load : 0.0f);
     }
     for (const auto& body : *train.cargo) {
         net::WireReader r(body);

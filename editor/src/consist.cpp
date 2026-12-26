@@ -136,6 +136,7 @@ ConsistCarInfo car_info(const core::Vfs& vfs, const std::string_view folder, con
     info.mass = car.mass;
     info.width = car.width;
     info.height = car.height;
+    info.pair_load = car.pair_load;
     info.axles = axles_of(car);
     if (settings)
         for (auto& issue : check_car(car, *settings)) info.data_issues.push_back(std::move(issue.text));
@@ -261,19 +262,19 @@ std::vector<const formats::CargoKind*> kinds_for(const ConsistCargo& cargo, cons
 
 ConsistLoad consist_load(const ConsistCargo& cargo, const formats::ConsistCar& car, const ConsistCarInfo& info, const formats::ConsistFreight& freight) {
     std::string why;
-    simulation::CarCargo on(car_loading(cargo, car), {info.width, info.height, info.length});
+    simulation::CarCargo on(car_loading(cargo, car), {info.width, info.height, info.length}, info.pair_load);
     if (const auto load = on.take_consist_load(freight, cargo.kinds, cargo.objects, &why)) return {.worked = true, .mass = load->mass};
     return {.why = why.empty() ? std::string() : std::string(tr(why.c_str())), .mass = (std::max)(static_cast<double>(freight.mass), 0.0)};
 }
 
 double load_limit(const ConsistCargo& cargo, const formats::ConsistCar& car, const ConsistCarInfo& info) {
     const auto* loading = car_loading(cargo, car);
-    return loading ? simulation::CarCargo(loading, {info.width, info.height, info.length}).mass_limit() : 0.0;
+    return loading ? simulation::CarCargo(loading, {info.width, info.height, info.length}, info.pair_load).mass_limit() : 0.0;
 }
 
 formats::ConsistFreight full_load(const ConsistCargo& cargo, const formats::ConsistCar& car, const ConsistCarInfo& info, const formats::CargoKind& kind) {
     const auto* loading = car_loading(cargo, car);
-    const simulation::CarCargo empty(loading, {info.width, info.height, info.length});
+    const simulation::CarCargo empty(loading, {info.width, info.height, info.length}, info.pair_load);
     formats::ConsistFreight load{.mass = 1000.0f, .cargo_type = kind.id};
     const bool poured = loading && (empty.loading() & kind.loading) && (kind.loading & (formats::cargo_pile | formats::cargo_liquid | formats::cargo_gas));
     if (!poured || kind.density <= 0.0f) return load;

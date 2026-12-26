@@ -116,7 +116,8 @@ void ServerRoute::start_consist_summaries() {
                               .mass = d->mass / 1000.0f,
                               .width = d->width,
                               .height = d->height,
-                              .length = d->length};
+                              .length = d->length,
+                              .pair_load = d->pair_load};
                     if (d->engine) {
                         v.kind = d->engine->kind;
                         v.power = d->engine->max_power;
@@ -532,7 +533,7 @@ net::Bytes ServerRoute::consist_cargo(const formats::ConsistEntry& entry, const 
                                                          .objects = formats::load_cargo_objects(vfs_, route_)});
     }
     simulation::CarCargo cargo(cargo_->descriptions.find(entry.name + (entry.engine ? ".eng" : ".wag")),
-                               {definition.width, definition.height, definition.length});
+                               {definition.width, definition.height, definition.length}, definition.pair_load);
     for (const auto& f : entry.freight) (void)cargo.take_consist_load(f, cargo_->kinds, cargo_->objects);
     return net::placement_cargo(cargo.loads());
 }

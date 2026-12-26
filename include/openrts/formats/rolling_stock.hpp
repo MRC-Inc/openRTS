@@ -451,6 +451,9 @@ struct WagonDefinition {
     std::vector<CarAttach> attached; // ORTSAttach, in the files' order
     float width{}, height{}, length{}; // Size, m
     float mass{};               // kg (RTS reads tonnes)
+    // load_wagon: what the car's loaded pair carries, kg (loaded_pair_load:
+    // the pair's mass over its own); 0: no pair, or not a full one.
+    float pair_load{};
     float wheel_radius{};       // m
     std::uint8_t wheels{};      // NumWheels
     // Coupling blocks in file order; the second is a copy of the first when
@@ -552,6 +555,15 @@ using WagonRules = std::function<WagonOverrides(const struct WagonDefinition& ca
 [[nodiscard]] WagonDefinition load_wagon(const core::Vfs& vfs, std::string_view folder, std::string_view name,
                                          bool engine, const WagonRules& rules, std::string_view companion);
 [[nodiscard]] core::VirtualPath wagon_path(std::string_view folder, std::string_view name, bool engine);
+// The content keeps a freight car twice, empty and loaded, as two files of
+// one folder that differ in the last letter: "rzFr_Tanker-0007e" and
+// "rzFr_Tanker-0007f". The loaded one's name for an empty one's (no
+// extension); "" when `name` is not an empty car's.
+[[nodiscard]] std::string loaded_pair_name(std::string_view name);
+// What the loaded one of such a pair carries by the two masses, kg; 0 when
+// that is not the car full (no more than the empty one, under half of its
+// mass or over five times it: docs/cargo.md, "A car's weight limit").
+[[nodiscard]] float loaded_pair_load(float empty_mass, float loaded_mass) noexcept;
 // A car whose files this computer does not have, of the size (m) and mass
 // (kg) a network game's train gives it: a plain freight car with an air
 // brake, put in its place so the train is still there (openRTS, testers

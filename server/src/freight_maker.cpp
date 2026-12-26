@@ -251,7 +251,9 @@ FreightAnswer make_freight(const FreightStock& stock, const industry::RouteIndus
         }
         return best;
     };
-    const auto empty_car = [&](const Vehicle& v) { return simulation::CarCargo(industries.descriptions.find(v.name + ".wag"), {v.width, v.height, v.length}); };
+    const auto empty_car = [&](const Vehicle& v) {
+        return simulation::CarCargo(industries.descriptions.find(v.name + ".wag"), {v.width, v.height, v.length}, v.pair_load);
+    };
     std::map<std::uint32_t, std::optional<industry::Suitable>> empties; // by vehicle
     const auto empty_target = [&](const std::uint32_t index) -> const std::optional<industry::Suitable>& {
         const auto it = empties.find(index);

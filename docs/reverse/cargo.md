@@ -217,7 +217,9 @@ Static analysis (IDA), CONFIRMED unless marked:
 - A car's room (`0x501D80`): with loading areas their summed volume,
   else `Capacity` × the car's `Size` box; the load's mass is capped at
   `MaximumWeight` × that box (`0x5020E0`: kg per m³ of the box; 370 for
-  a hopper). A car's loads are records (cargo, area, volume, mass); the
+  a hopper; no limit without it, as every tank car of the build: openRTS
+  takes one from the car's loaded pair, `../cargo.md`, "A car's weight
+  limit"). A car's loads are records (cargo, area, volume, mass); the
   car's mass grows by volume × density.
 - **Num3 on a pickup** (`0x4121BC` → `0x4210FC`): the state cycles off →
   ready → active → off; Ctrl+Num3 asks to unload (types 5, 7, 8, 13,

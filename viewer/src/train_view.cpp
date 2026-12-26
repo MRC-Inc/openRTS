@@ -1464,7 +1464,7 @@ std::string TrainView::make_unit_from(std::string name, const std::vector<format
         const std::array<float, 3> size{wagon->width, wagon->height, wagon->length};
         if (cargo_catalog_) {
             if (const auto* loading = cargo_catalog_->descriptions.find(entry.name + (entry.engine ? ".eng" : ".wag")))
-                car.cargo.emplace(loading, size);
+                car.cargo.emplace(loading, size, wagon->pair_load);
         }
         // A FreightAnim that names a cargo is the car's load, as if a pickup
         // had loaded it (docs/cargo.md, "Loaded from the start"); the rest is

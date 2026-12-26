@@ -125,6 +125,7 @@ public:
         bool passenger = false;
         float mass = 0.0f; // t
         float width = 0.0f, height = 0.0f, length = 0.0f;
+        float pair_load = 0.0f; // kg: WagonDefinition::pair_load
         formats::EngineKind kind = formats::EngineKind::unknown; // an engine's
         float power = 0.0f, force = 0.0f, top_speed = 0.0f;      // W, N, m/s; 0: its file gives none
         std::vector<formats::LineVoltageRange> lines;            // an electric one's WorksOnLineVoltages (empty: any)
