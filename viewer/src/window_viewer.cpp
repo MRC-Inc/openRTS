@@ -73,6 +73,7 @@
 #include "atmosphere_ui.hpp"
 #include "sound_extras_ui.hpp"
 #include "sound_mixer.hpp"
+#include "sound_watch.hpp"
 #include "graphics_settings.hpp"
 #include "weather_cycle.hpp"
 #include <openrts/renderer/gpu_pass_timer.hpp>
@@ -4977,6 +4978,7 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
     set_crossing_mode(parse_crossing_mode(remembered("level_crossings").value_or("openrts").c_str()));
     // Sound is optional: without a device the viewer runs silent.
     std::unique_ptr<audio::AudioEngine> sound;
+    SoundWatch sound_watch;
     if (options.sound) {
         sound = std::make_unique<audio::AudioEngine>(audio::AudioEngineOptions{.device = !options.sound_offline});
         if (!sound->ok()) {
@@ -4985,6 +4987,7 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
         } else {
             sound->set_volume(options.sound_volume);
             apply_sound_mixer(*sound);
+            log_sound_output(*sound);
         }
     }
 
@@ -6936,6 +6939,7 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
             sound->set_doppler(sound_extras().doppler);
             sound->set_echo(sound_extras().echo ? scene.echo_amount() : 0.0f);
             sound->update();
+            sound_watch.look(*sound, glfwGetTime());
             // Without a device (--sound-offline) the mix is made all the
             // same, the frame's time of it: voices play on and end as heard,
             // its level measured (the САВПЭ's trace, docs/savpe.md).

@@ -59,6 +59,10 @@ constexpr TextPair texts[] = {
     {"graphics: the effects' shaders ready, %.2f s from the start of the graphics", "графика: шейдеры эффектов готовы, %.2f с от начала запуска графики"},
     {"Scene effects initialization failed.", "Не удалось инициализировать эффекты сцены."},
     {"sound: %s, running silent", "звук: %s, игра идёт без звука"},
+    {"sound: %s, the device at %u Hz, mixed at %u Hz, %u channels, %u periods of %.1f ms",
+     "звук: %s, устройство на %u Гц, смешивается на %u Гц, каналов %u, периодов %u по %.1f мс"},
+    {"sound: the output does not keep up: %.1f s of sound in %.1f s; mixing takes %.1f ms (at most %.1f) for %.1f ms, voices heard %zu",
+     "звук: вывод не успевает: %.1f с звука за %.1f с; смешивание занимает %.1f мс (самое долгое %.1f) на %.1f мс, слышно голосов: %zu"},
     {"OpenGL: the experimental renderer and the depth copy for ReShade are not available "
      "(wgpu cannot read depth textures with textureLoad in GLSL); the RTS path only.",
      "OpenGL: новый рендер и копию глубины для ReShade включить нельзя "

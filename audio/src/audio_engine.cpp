@@ -300,6 +300,24 @@ struct AudioEngine::Impl {
         return copy;
     }
 
+    // The output's thread: a period mixed, and how long that took (take_load).
+    std::uint32_t device_rate = 0;
+    std::atomic<std::uint64_t> mixed_frames{0}, mixes{0}, mixing_ns{0}, longest_ns{0};
+    std::chrono::steady_clock::time_point load_since = std::chrono::steady_clock::now();
+
+    static void mix_period(ma_device* device, void* out, const void*, const ma_uint32 frames) {
+        auto* engine = static_cast<ma_engine*>(device->pUserData);
+        auto& impl = *static_cast<Impl*>(engine->pProcessUserData);
+        const auto began = std::chrono::steady_clock::now();
+        ma_engine_read_pcm_frames(engine, out, frames, nullptr);
+        const auto took = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began).count());
+        impl.mixed_frames.fetch_add(frames, std::memory_order_relaxed);
+        impl.mixes.fetch_add(1, std::memory_order_relaxed);
+        impl.mixing_ns.fetch_add(took, std::memory_order_relaxed);
+        if (took > impl.longest_ns.load(std::memory_order_relaxed)) impl.longest_ns.store(took, std::memory_order_relaxed);
+    }
+
     void destroy(Voice& voice) {
         ma_sound_uninit(&voice.sound);
         ma_audio_buffer_uninit(&voice.buffer);
@@ -323,8 +341,25 @@ AudioEngine::AudioEngine(const AudioEngineOptions& options) : impl_(std::make_un
         config.noDevice = MA_TRUE;
         config.channels = options.channels;
         config.sampleRate = options.sample_rate;
+    } else {
+        config.dataCallback = &Impl::mix_period;
+        config.pProcessUserData = impl_.get();
     }
-    if (ma_engine_init(&config, &impl_->engine) != MA_SUCCESS) {
+    auto opened = ma_engine_init(&config, &impl_->engine);
+    if (opened == MA_SUCCESS && options.device) {
+        impl_->device_rate = ma_engine_get_sample_rate(&impl_->engine);
+        // Opened at the device's own rate; above most_rate, again at that.
+        if (options.most_rate != 0 && impl_->device_rate > options.most_rate) {
+            ma_engine_uninit(&impl_->engine);
+            config.sampleRate = options.most_rate;
+            opened = ma_engine_init(&config, &impl_->engine);
+            if (opened != MA_SUCCESS) {
+                config.sampleRate = 0;
+                opened = ma_engine_init(&config, &impl_->engine);
+            }
+        }
+    }
+    if (opened != MA_SUCCESS) {
         impl_->error = "no audio playback device";
         return;
     }
@@ -493,6 +528,39 @@ void AudioEngine::advance(const double seconds) {
 
 AudioEngine::OutputLevel AudioEngine::output_level() const noexcept {
     return impl_->level;
+}
+
+std::optional<AudioEngine::Output> AudioEngine::output() const {
+    if (!ok() || impl_->offline) return std::nullopt;
+    const auto* device = ma_engine_get_device(&impl_->engine);
+    if (!device) return std::nullopt;
+    Output out;
+    if (device->pContext) out.system = ma_get_backend_name(device->pContext->backend);
+    out.device_rate = impl_->device_rate;
+    out.rate = ma_engine_get_sample_rate(&impl_->engine);
+    out.channels = device->playback.internalChannels;
+    // The device's frames, at the rate it was opened with.
+    const auto rate = (std::max)(device->playback.internalSampleRate, 1u);
+    out.period = static_cast<std::uint32_t>(static_cast<std::uint64_t>(device->playback.internalPeriodSizeInFrames) * out.rate / rate);
+    out.periods = device->playback.internalPeriods;
+    return out;
+}
+
+AudioEngine::Load AudioEngine::take_load() {
+    Load out;
+    const auto now = std::chrono::steady_clock::now();
+    out.seconds = std::chrono::duration<double>(now - impl_->load_since).count();
+    impl_->load_since = now;
+    const auto frames = impl_->mixed_frames.exchange(0, std::memory_order_relaxed);
+    const auto mixes = impl_->mixes.exchange(0, std::memory_order_relaxed);
+    const auto busy = impl_->mixing_ns.exchange(0, std::memory_order_relaxed);
+    const auto longest = impl_->longest_ns.exchange(0, std::memory_order_relaxed);
+    if (!ok() || mixes == 0) return out;
+    out.mixed = static_cast<double>(frames) / (std::max)(ma_engine_get_sample_rate(&impl_->engine), 1u);
+    out.busy_ms = static_cast<double>(busy) / static_cast<double>(mixes) * 1e-6;
+    out.longest_ms = static_cast<double>(longest) * 1e-6;
+    out.period_ms = out.mixed / static_cast<double>(mixes) * 1e3;
+    return out;
 }
 
 float AudioEngine::voice_volume(const VoiceId id) const {

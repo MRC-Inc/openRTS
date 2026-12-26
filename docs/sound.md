@@ -658,6 +658,15 @@ for variables no owner sends: only its wheels were heard.
   the file, −27.1 dB out), the КЛУБ's beep 0.1 dB. Measured with
   `openrts-sound-check --levels` (2026-12-25); not changed. UNKNOWN: how
   RTS's DirectSound resamples.
+- **The rate mixed at (openRTS, 2026-12-26):** the device's own, at most
+  48 kHz (`AudioEngineOptions::most_rate`); Windows turns the mix into the
+  device's rate. Before, a device set to 96 or 192 kHz was mixed at that:
+  every voice resampled to it, no sound of RTS being above 48 kHz. 1000
+  voices heard took 4.2 ms of each 10 at 48 kHz, 8.0 at 96 and 13.6 at 192
+  (9800X3D): more than there is, so that the output played in shreds. The
+  log tells the output at the start (the system, the rates, the periods,
+  no device's name) and, once a minute, that the mixing does not keep up
+  (`SoundWatch`, `AudioEngine::take_load`).
 - **UNKNOWN:**
   - whether RTS adds DirectSound 3D rolloff on top of the curves;
   - how RTS applies `Granularity`, `Priority` and the voice limits;

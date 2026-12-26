@@ -1617,6 +1617,9 @@ void test_announcer() {
     const auto path = [](const char* name) { return *core::VirtualPath::parse(std::string("SAVPE/") + name); };
 
     audio::AudioEngine engine({.device = false, .channels = 2, .sample_rate = 22050});
+    // An engine without a device has no output to tell of, and mixes nothing by itself.
+    check(!engine.output(), "no output without a device");
+    check(engine.take_load().mixed == 0.0, "no load without a device");
     check(engine.ok(), "announcer: an offline engine");
     // The silence's cause: a voice not given its volume plays at 0.
     const auto clip = bank.get(path("tone.wav"));
