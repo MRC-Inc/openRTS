@@ -143,6 +143,7 @@ std::span<const TextPair> signalling_texts() {
         {"one yellow", "один жёлтый"},
         {"two yellows", "два жёлтых"},
         {"two yellows, the upper one flashing", "два жёлтых, верхний мигающий"},
+        {"three yellows", "три жёлтых"},
         {"one yellow flashing", "один жёлтый мигающий"},
         {"one yellow and the lunar white", "один жёлтый и лунно-белый"},
         {"green and the lunar white", "зелёный и лунно-белый"},

@@ -175,6 +175,9 @@ struct Route {
     // tell it from every better way between its ends: none on the main one. Found by finish(), as `tail`.
     std::vector<VariantId> buttons;
     std::vector<VariantId> via;
+    // Its signal shows three yellows while the one at its end is closed (Infrastructure::three_yellows, which
+    // finish() sets it from).
+    bool three_yellows = false;
 };
 
 // A variant button (вариантная кнопка, «В4») on a station's diagram: a dispatcher picks it between a
@@ -245,6 +248,13 @@ struct CrossingPass {
     std::vector<SectionId> sections;
 };
 
+// A reception onto a part of a track, up to the signal that divides the track (маршрутно-разделительный):
+// `signal` shows three yellows for it (rules 18; docs/native-signalling.md, "Route-dividing signals").
+struct DividedReception {
+    SignalId signal = SignalId::none;
+    SectionId part = SectionId::none; // where it ends
+};
+
 struct Infrastructure {
     std::vector<Node> nodes;
     std::vector<Edge> edges;
@@ -256,6 +266,9 @@ struct Infrastructure {
     std::vector<Stretch> stretches;
     std::vector<Crossing> crossings;
     std::string hash; // of everything above; a recording and a login check it
+    // The receptions with three yellows. Not in the hash: a console before rules 18 does not read them, and its
+    // login would be refused; it is shown two yellows instead (session.hpp, level 7).
+    std::vector<DividedReception> three_yellows;
     std::vector<VariantPoint> variants; // by station, each station's from В1; from the routes, not in the hash
 
     [[nodiscard]] const Section& at(SectionId id) const { return sections[ix(id)]; }
@@ -317,7 +330,8 @@ private:
 // The lenses a signal's picture needs, top to bottom: its own, and a second yellow below the red where
 // some route of it shows two yellows and its own set has one (РУ-56-2018, p. 13: the exit signals of
 // main tracks have two yellow lenses, a side track's has one). Without it «два жёлтых, верхний
-// мигающий» is drawn as one yellow flashing, which no exit signal shows.
+// мигающий» is drawn as one yellow flashing, which no exit signal shows. So with a third yellow where
+// some route of it shows three.
 [[nodiscard]] std::string lenses_shown(const Infrastructure& in, SignalId signal);
 
 // The signal has a light for the invitation (rules 16): a lunar-white lens on its mast, an entry

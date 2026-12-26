@@ -237,7 +237,17 @@ Both files have two numbers.
   and the console said the light was lit. A signal with no lenses written
   is asked as before. A recording with an invitation at a signal without
   the lens opens with the note about its rules and plays to another end:
-  the command is refused and nothing is locked.
+  the command is refused and nothing is locked; 17 (2026-12-26) — a
+  route its train has used, or one being cancelled, no longer holds its
+  signal, only the sections and switches it still has locked: another
+  route may be set from the signal once what it runs over is free, where
+  under rules 1 to 16 it was refused as already set; 18 (2026-12-26) — a
+  reception onto a part of a track, up to the closed signal that divides
+  it, shows three yellows and the signal before it the yellow flashing,
+  where under rules 1 to 17 it showed two yellows (one, straight). A
+  recording made on a real route with such a reception (Krasnodar-1's
+  parts Б, Павловск-I) opens with the note about its rules and ends with
+  that aspect in its state.
 
 ## Recordings as tests
 
@@ -451,6 +461,15 @@ Rules 17 free a signal for another route while the last one from it is
 still under its train. No recording asks for a route so: they end in their
 states of rules 16, hash for hash, and were not written again. The rule's
 own check is `test_used_route_frees_signal` in `tests/signalling_test.cpp`.
+
+### Rules 18 and these recordings
+
+Rules 18 change the aspect of a reception its route's database marks with
+three yellows. The made-up line of these recordings has no route database
+and no divided track, so nothing of theirs changes: they end in their
+states of rules 17 and keep their files. The rule's own check is
+`test_three_yellows` in `tests/signalling_test.cpp`,
+`tests/signalling_net_test.cpp` and `tests/signalling_route_test.cpp`.
 
 ## Pictures of a moment
 

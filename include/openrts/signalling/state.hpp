@@ -64,6 +64,8 @@ enum class Aspect : std::uint8_t {
     green_white,               // ... two or more
     two_yellow_white,          // ... from a main track over a switch's minus
     two_yellow_flashing_white, // ... the same, two or more blocks free
+    // Rules 18:
+    three_yellow, // a reception onto a part of a track, up to the closed signal that divides it (Route::three_yellows)
 };
 
 // The aspect with the lunar white beside it: a departure onto the wrong track (a red stays red).
@@ -88,7 +90,8 @@ enum class Aspect : std::uint8_t {
     case Aspect::yellow_white:
     case Aspect::green_white:
     case Aspect::two_yellow_white:
-    case Aspect::two_yellow_flashing_white: return true;
+    case Aspect::two_yellow_flashing_white:
+    case Aspect::three_yellow: return true;
     default: return false;
     }
 }

@@ -132,6 +132,12 @@ std::string track_number(std::string n) {
 
 bool main_number(const std::string_view n) { return starts(n, "I") || starts(n, "V") || starts(n, "X"); }
 
+// A station route's name with the author's mark of three yellows: «ЧМ1 => 1БП путь [три желтых]».
+bool marks_three_yellows(const std::string_view name) {
+    const auto k = core::fold_case(name);
+    return k.find("три желтых") != std::string::npos || k.find("три жёлтых") != std::string::npos;
+}
+
 // ------------------------------------------------------------ signal heads
 
 // A head type's lenses top to bottom as letters (Y G R W B, x: a place this
@@ -902,6 +908,24 @@ RouteStations derive(const RouteTrack& t, const simulation::StationRoutes& route
             entry_seeds.push_back({*si, {pa->second, point.place1->offset, point.place1->offset}});
         }
     }
+    // The receptions its routes mark with three yellows, and the tracks they run between.
+    std::set<std::size_t> marked;
+    for (const auto& route : routes.routes()) {
+        if (!route.data || !route.start || !route.end || !marks_three_yellows(route.data->name)) continue;
+        out.three_yellows.push_back({static_cast<std::uint32_t>(*route.start), static_cast<std::uint32_t>(*route.end)});
+        marked.insert(*route.start);
+        marked.insert(*route.end);
+    }
+    for (const auto index : marked) {
+        const auto* point = routes.points()[index].data;
+        if (!point || point->type != 2) continue;
+        std::string org;
+        const auto si = resolve(point->station, org);
+        if (!si) continue;
+        const auto number = track_number(point->name);
+        for (auto& tr : out.stations[*si].tracks)
+            if (tr.number == number) tr.points.push_back(static_cast<std::uint32_t>(index));
+    }
 
     // One track under two numbers: a main track's Roman numeral in the route
     // database, its Arabic digit on a label («I» and «1») over the same rails.
@@ -937,6 +961,7 @@ RouteStations derive(const RouteTrack& t, const simulation::StationRoutes& route
                 if (keep.purpose.empty()) keep.purpose = gone.purpose;
                 if (keep.park.empty()) keep.park = gone.park;
                 keep.platform = keep.platform || gone.platform;
+                keep.points.insert(keep.points.end(), gone.points.begin(), gone.points.end());
                 s.tracks.erase(s.tracks.begin() + static_cast<std::ptrdiff_t>(b));
                 if (b < a) --a;
                 break;
@@ -1376,6 +1401,7 @@ RouteStations derive(const RouteTrack& t, const simulation::StationRoutes& route
                 for (const auto& src : tr.sources)
                     if (std::find(same->sources.begin(), same->sources.end(), src) == same->sources.end()) same->sources.push_back(src);
                 same->platform = same->platform || tr.platform;
+                same->points.insert(same->points.end(), tr.points.begin(), tr.points.end());
             }
             if (!P.tracks.empty() && std::find(R.parks.begin(), R.parks.end(), park) == R.parks.end()) R.parks.push_back(park);
             for (const auto& sp : P.spellings)

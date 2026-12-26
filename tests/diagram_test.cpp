@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <set>
 #include <string>
 
 namespace {
@@ -156,6 +157,17 @@ int main() {
         check(middle && near_point(p, 44.0, middle->y), "a number with its own x keeps the middle's row, got " + text_of(p));
     }
     ImGui::DestroyContext();
+
+    {
+        // The three yellows of a reception up to a dividing signal: the mast's three yellow lenses, not its red.
+        std::set<int> lit, flashing;
+        check(aspect_from("YYY") == Aspect::three_yellow, "a scene names the three yellows «YYY»");
+        aspect_lenses(Aspect::three_yellow, "ЖЖКЖ", lit, flashing);
+        check(lit == std::set<int>{0, 1, 3} && flashing.empty(), "three yellows light the three yellow lenses, steady");
+        lit.clear();
+        aspect_lenses(Aspect::two_yellow, "ЖЖКЖ", lit, flashing);
+        check(lit.size() == 2 && !lit.contains(2), "two yellows light two of them");
+    }
 
     // The trainer's hand-made stations in the diagram's part of a 1920 × 1080 console: no text lies
     // over another or over a signal's lamps.

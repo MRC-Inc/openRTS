@@ -54,6 +54,7 @@ enum class Aspect : std::uint8_t {
     green_white,
     two_yellow_white,
     yellow_flashing_yellow_white,
+    three_yellow, // a reception onto a part of a track, up to the signal that divides it
 };
 
 struct SignalState {

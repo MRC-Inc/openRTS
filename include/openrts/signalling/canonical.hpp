@@ -138,8 +138,15 @@ namespace openrts::signalling {
 // train standing short of its track's end kept its entry signal shut for the
 // other tracks). The same for a route being cancelled: the next one from its
 // signal waits for its sections, in the queue where there is one.
+// Rules 18 (2026-12-26): a reception onto a part of a track, up to the signal
+// that divides it, shows three yellows while that signal is closed, over a
+// switch's minus or straight (rules 1 to 17: two yellows, or one straight),
+// and the signal before it the yellow flashing. Only where the route's
+// database marks the way so and the signal at its end is a route signal
+// (infrastructure.hpp, Infrastructure::three_yellows): a line without such
+// marks, the made-up one among them, ends as before.
 inline constexpr int format_version = 3;
-inline constexpr int rules_version = 17;
+inline constexpr int rules_version = 18;
 
 [[nodiscard]] core::json5::Value state_value(const State& state, const Infrastructure& infra);
 // Empty on success, else what is wrong.

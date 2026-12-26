@@ -686,7 +686,8 @@ bool World::Impl::reduced(SignalId id) const {
     const auto* inst = st.from_signal(in, id);
     if (!inst || !inst->signal_open || inst->lit) return false;
     // An exit signal of a side track has no second yellow (two_yellows).
-    return two_yellows(in, in.at(inst->route));
+    const auto& r = in.at(inst->route);
+    return two_yellows(in, r) || (r.three_yellows && !permits(r.next_signal));
 }
 
 bool two_yellows(const Infrastructure& in, const Route& r) {
@@ -699,13 +700,17 @@ std::string lenses_shown(const Infrastructure& in, const SignalId signal) {
     const auto& s = in.at(signal);
     std::string lenses = s.lenses;
     const std::string yellow = "Ж", red = "К";
-    const auto first = lenses.find(yellow);
-    if (lenses.empty() || (first != std::string::npos && lenses.find(yellow, first + yellow.size()) != std::string::npos)) return lenses;
-    bool two = false;
-    for (const auto id : in.routes_from(signal)) two = two || two_yellows(in, in.at(id));
-    if (!two) return lenses;
+    std::size_t has = 0;
+    for (auto at = lenses.find(yellow); at != std::string::npos; at = lenses.find(yellow, at + yellow.size())) ++has;
+    if (lenses.empty() || has >= 3) return lenses;
+    std::size_t needed = 1;
+    for (const auto id : in.routes_from(signal)) {
+        const auto& r = in.at(id);
+        if (r.three_yellows) needed = 3;
+        else if (needed < 2 && two_yellows(in, r)) needed = 2;
+    }
     const auto at = lenses.find(red);
-    lenses.insert(at == std::string::npos ? lenses.size() : at + red.size(), yellow);
+    for (auto n = std::max<std::size_t>(has, 1); n < needed; ++n) lenses.insert(at == std::string::npos ? lenses.size() : at + red.size(), yellow);
     return lenses;
 }
 
@@ -779,9 +784,11 @@ Aspect World::Impl::aspect(SignalId id) const {
                 // track has one yellow and the green for that too (pp. 13, 21). Straight: the yellow,
                 // the green, and the yellow flashing when the next signal is open with two yellows
                 // (p. 13). A departure onto the wrong track, run there by the cab signal: the same
-                // with the lunar white (3.2.4, p. 7; pp. 14, 21, 66).
+                // with the lunar white (3.2.4, p. 7; pp. 14, 21, 66). Onto a part of a track up to the
+                // closed signal that divides it: three yellows (docs/native-signalling.md).
                 const bool next_open = permits(r.next_signal);
-                if (two_yellows(in, r)) a = next_open ? Aspect::two_yellow_flashing : Aspect::two_yellow;
+                if (r.three_yellows && !next_open) a = Aspect::three_yellow;
+                else if (two_yellows(in, r)) a = next_open ? Aspect::two_yellow_flashing : Aspect::two_yellow;
                 else if (!next_open) a = Aspect::yellow;
                 else a = reduced(r.next_signal) ? Aspect::yellow_flashing : Aspect::green;
                 if (by_cab_signal(r)) a = with_white(a);
@@ -796,6 +803,7 @@ static const char* aspect_words(Aspect a) {
     switch (a) {
     case Aspect::yellow: return tr("one yellow");
     case Aspect::two_yellow: return tr("two yellows");
+    case Aspect::three_yellow: return tr("three yellows");
     case Aspect::two_yellow_flashing: return tr("two yellows, the upper one flashing");
     case Aspect::green: return tr("green (a signal's light)");
     case Aspect::white: return tr("lunar white");

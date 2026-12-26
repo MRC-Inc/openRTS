@@ -528,6 +528,13 @@ void Infrastructure::finish() {
         for (std::size_t i = 0; i < routes.size(); ++i)
             if (ix(routes[i].start) < signals.size() && !routes[i].beyond_entry) routes_by_start_[next[ix(routes[i].start)]++] = static_cast<RouteId>(i);
     }
+    // The receptions with three yellows: every way between the two ends. Not in the hash (infrastructure.hpp).
+    for (auto& r : routes) r.three_yellows = false;
+    for (const auto& d : three_yellows)
+        for (const auto id : routes_from(d.signal)) {
+            auto& r = routes[ix(id)];
+            if (r.kind == RouteKind::train && r.destination == d.part) r.three_yellows = true;
+        }
     // A shunting route onto a track or behind a signal: that last section's edges past the route's own
     // (Route::tail), to where the section ends.
     for (auto& r : routes) {

@@ -254,6 +254,11 @@ Route-dividing signals (testers, 2026-12-21, Krasnodar-1, where tracks 1,
   **one yellow**.
 Kuban's RTS scripts give flashing yellow or blue in the first case,
 depending on the switch beyond the next signal; the RTS tier keeps them.
+Built of these: the second (rules 18, 2026-12-26; which receptions it
+takes is in `native-signalling-implementation.md`, "Three yellows up to a
+dividing signal") and the third, which is what a straight reception
+shows anyway. The first, a train route through the dividing signal with
+its blue, is not built.
 
 **Luau:** a rules module may be Luau (a pure function, no writes to the
 world, a time budget), for other countries. The CIS module is C++ with

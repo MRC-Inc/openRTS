@@ -30,6 +30,7 @@ Changes make_changes(const State& state, const ChangeLog& log, Tick prev) {
 }
 
 Aspect for_level(const int level, const Aspect aspect) noexcept {
+    if (aspect == Aspect::three_yellow) return level >= 7 ? aspect : Aspect::two_yellow; // the same speed past it
     if (level >= 2) return aspect;
     switch (aspect) {
     case Aspect::yellow_flashing: return Aspect::green; // what rules 1 to 6 showed there
@@ -52,6 +53,7 @@ void for_level(const int level, State& state) {
     for (auto& s : state.signals) s.shown = for_level(level, s.shown);
     if (level < 4)
         for (auto& r : state.routes) r.source.clear();
+    if (level >= 6) return;
     for (auto& s : state.stations) s.compound = false;
     for (auto& r : state.routes) unchained(r);
 }
@@ -61,6 +63,7 @@ void for_level(const int level, Changes& changes) {
     for (auto& [id, s] : changes.signals) s.shown = for_level(level, s.shown);
     if (level < 4)
         for (auto& r : changes.routes) r.source.clear();
+    if (level >= 6) return;
     for (auto& [id, s] : changes.stations) s.compound = false;
     for (auto& r : changes.routes) unchained(r);
 }

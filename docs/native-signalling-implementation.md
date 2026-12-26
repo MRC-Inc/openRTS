@@ -1251,14 +1251,16 @@ any other. Level 6 (rules 16): the reasons `invitation_no_light` and
 the compound routes: a station's `compound`, a route instance's `next`,
 a reason's `route` and the reason `compound_off`. An older console has
 the pieces of a compound route each by itself and cancels them as it
-always did. The
+always did. Level 7 (rules 18): the three yellows of a reception up to a
+dividing signal; an older console has two yellows there. The
 server says its own level in `sig_seated` (`level`; a
 server that does not say it is of level 4), and a console offers its
 dispatcher nothing an older server has no words for.
-The state's words are of level 6 at most (`state_level`), so a console
+The state's words are of level 7 at most (`state_level`), so a console
 of an older level gets the state as it is but for the words above its
 level: the routes without their source (2, 3), the stations and routes
-without the compound routes' words (2 to 5). To a console
+without the compound routes' words (2 to 5), two yellows for three (2 to
+6). To a console
 of an older level the server writes the nearest of what that console
 knows (`for_level`): one yellow and the lunar white as one yellow, the
 green and the lunar white as the green, two yellows and the white as two
@@ -5180,6 +5182,47 @@ and the login are what remains of this stage.
   the next station's entry signal open onto a side track. In the game the mast shows what the
   route's own signal scripts show: the server opens and closes the
   signal, the aspect above is what the consoles show.
+- **Three yellows up to a dividing signal** (rules 18, 2026-12-26;
+  testers: Krasnodar-1, three yellows on the mast and two on the
+  console). A station's track may be divided in two parts, А and Б, by
+  a route signal. A reception onto the near part, up to that signal,
+  shows `three_yellow` while it is closed, whether its way lies over a
+  switch's minus or straight (rules 1 to 17: two yellows, or one
+  straight), and the signal before shows the yellow flashing, as it does
+  before two yellows. With the dividing signal open the aspect is what
+  it was. The train's speed past the signal and the cab's code are the
+  route's own scripts' and stay.
+  Which receptions: `Infrastructure::three_yellows`, a list of a signal
+  and the part it receives onto; `finish()` sets `Route::three_yellows`
+  from it. On a real route the builder fills it
+  (`Builder::three_yellows`) where two signs agree:
+  - the route database's author marks the way: the name of a station
+    route from the one track onto the other says «[три желтых]» or «[три
+    жёлтых]» (`RouteStations::three_yellows`, by the tracks' points);
+  - the track shows it: the reception ends at a route signal
+    (маршрутный) from which another reception leads on.
+
+  No station or signal is named in the program. On the installed routes
+  that is Krasnodar-1's ЧМI and ЧМII onto 1БП to 6БП (12 receptions)
+  and Павловск-I's НМ2Г onto 7БП to 10БП and ЧМ1А onto 7АП to 10АП (8).
+  Where the signs differ the console keeps two yellows: a divided track
+  with no mark (Krasnodar-1's parts А from НМI and НМII, tracks 6 and 9
+  of Новокузнецк-Пассажирский), a mark on a composite route that begins
+  at the stretch. Kuban's script lights three yellows at ЧМI and ЧМII
+  before every closed signal, track 18's too: that is the route's error,
+  and the console shows two there.
+  The list goes to the consoles in the infrastructure's text
+  (`three_yellows`, written only where there is one) and is not in its
+  hash: a console built before passes the word over, has the same hash
+  and takes the line. Its state has two yellows there (level 6 and
+  below, "A console's level"). The picture of a signal that can show
+  three yellows has three yellow lenses (`lenses_shown`).
+  Checks: `test_three_yellows` in `tests/signalling_test.cpp` (the rule,
+  the consoles of levels 1, 5, 6 and 7 with their digests), in
+  `tests/signalling_net_test.cpp` (a console of level 6 on a server's
+  line) and in `tests/signalling_route_test.cpp` (a divided track derived
+  from its labels and database); with a game folder the last one checks
+  the lists above.
 - **A reception route by the ПТЭ and the ИДП: checked** (2026-12-19;
   `test_reception_rule`). The dispatchers among the testers gave the
   base rule: for a train's reception route the switches must stand as

@@ -56,6 +56,7 @@ diagram::Aspect aspect_of(const sg::Aspect a) {
     case sg::Aspect::green_white: return diagram::Aspect::green_white;
     case sg::Aspect::two_yellow_white: return diagram::Aspect::two_yellow_white;
     case sg::Aspect::two_yellow_flashing_white: return diagram::Aspect::yellow_flashing_yellow_white;
+    case sg::Aspect::three_yellow: return diagram::Aspect::three_yellow;
     }
     return diagram::Aspect::red;
 }
@@ -76,6 +77,7 @@ const char* aspect_text(const sg::Aspect a) {
     case sg::Aspect::green_white: return tr("green and the lunar white");
     case sg::Aspect::two_yellow_white: return tr("two yellows and the lunar white");
     case sg::Aspect::two_yellow_flashing_white: return tr("two yellows, the upper one flashing, and the lunar white");
+    case sg::Aspect::three_yellow: return tr("three yellows");
     }
     return "";
 }

@@ -57,11 +57,13 @@ struct Cable {
     // The texts with a word of rules 7 (an aspect a program before them does not know: there such a
     // text does not read, and the console asks for the state again).
     std::uint64_t unknown = 0;
+    std::uint64_t three = 0; // ... with the word of rules 18 (level 7)
 
     void from_server(const std::uint32_t type, std::string text) {
         bytes += text.size();
         ++messages;
         if (text.find("\"yellow_flashing\"") != std::string::npos || text.find("_white\"") != std::string::npos) ++unknown;
+        if (text.find("\"three_yellow\"") != std::string::npos) ++three;
         if (type == static_cast<std::uint32_t>(wire::Type::changes)) {
             if (lose > 0) {
                 --lose;
@@ -93,11 +95,11 @@ struct Cable {
 
 class TestWire final : public sim::Wire {
 public:
-    // old: the console of a program before rules 7, whose `join` says nothing of what it understands.
-    explicit TestWire(Cable& cable, const bool old = false) : cable_(cable), old_(old) {}
+    // The console's level: 1 is a program before rules 7, whose `join` says nothing of what it understands.
+    explicit TestWire(Cable& cable, const int level = console_level) : cable_(cable), level_(level) {}
     [[nodiscard]] bool up() const override { return cable_.up; }
     void send(const wire::Type type, std::string text) override {
-        if (old_ && type == wire::Type::join) text = "{}";
+        if (level_ < console_level && type == wire::Type::join) text = level_ > 1 ? wire::join_text(level_) : std::string("{}");
         cable_.to_server.emplace_back(static_cast<std::uint32_t>(type), std::move(text));
     }
     [[nodiscard]] bool receive(std::uint32_t& type, std::string& text) override {
@@ -110,7 +112,7 @@ public:
 
 private:
     Cable& cable_;
-    bool old_ = false;
+    int level_ = console_level;
 };
 
 // A console as dispatch::Client keeps it (dispatch/src/client.cpp), without its windows.
@@ -129,8 +131,8 @@ struct Console {
     int snapshots = 0;
     std::size_t asked = 0; // commands sent
 
-    Console(const std::uint32_t u, std::string n, const bool old = false) : user(u), name(std::move(n)) {
-        link = std::make_unique<sim::RemoteLink>(std::make_unique<TestWire>(cable, old));
+    Console(const std::uint32_t u, std::string n, const int level = console_level) : user(u), name(std::move(n)) {
+        link = std::make_unique<sim::RemoteLink>(std::make_unique<TestWire>(cable, level));
     }
 
     void pump() {
@@ -1288,7 +1290,7 @@ void test_old_console(const std::shared_ptr<const sim::Line>& line) {
           "the nearest aspects an older console knows");
     for (int a = 0; a <= static_cast<int>(Aspect::off); ++a)
         check(for_level(1, static_cast<Aspect>(a)) == static_cast<Aspect>(a), "an aspect it knows stays");
-    for (int a = 0; a <= static_cast<int>(Aspect::two_yellow_flashing_white); ++a) {
+    for (int a = 0; a <= static_cast<int>(Aspect::three_yellow); ++a) {
         check(for_level(console_level, static_cast<Aspect>(a)) == static_cast<Aspect>(a), "this program's console gets every aspect as it is");
         check(for_level(1, static_cast<Aspect>(a)) <= Aspect::off, "an older console gets one of its nine");
         check(train_aspect(static_cast<Aspect>(a)) == train_aspect(for_level(1, static_cast<Aspect>(a))), "open stays open, closed stays closed");
@@ -1315,9 +1317,9 @@ void test_old_console(const std::shared_ptr<const sim::Line>& line) {
         for_level(5, sends);
         check(sends[0].code == ReasonCode::not_your_station && sends[0].subject == ref(StationId{2}), "and «not your station» for a direction asked by the station that sends");
         for_level(console_level, today);
-        check(today[0].code == ReasonCode::invitation_no_light && console_level == 6, "this program's console gets it as it is");
-        check(wire::join_level(wire::join_text(2)) == 2 && wire::join_level(wire::join_text()) == console_level && state_level == 6,
-              "a console says its level; the state's words are whole from level 6");
+        check(today[0].code == ReasonCode::invitation_no_light && console_level == 7, "this program's console gets it as it is");
+        check(wire::join_level(wire::join_text(2)) == 2 && wire::join_level(wire::join_text()) == console_level && state_level == 7,
+              "a console says its level; the state's words are whole from level 7");
         // Level 5 has no compound routes: neither the reason nor the route a reason is about.
         std::vector<Reason> compound{Reason{ReasonCode::compound_off, ref(StationId{0}), {}, -1, false}, Reason{ReasonCode::section_occupied, ref(SectionId{1}), {}, -1, true, RouteId{3}}};
         for_level(5, compound);
@@ -1328,7 +1330,7 @@ void test_old_console(const std::shared_ptr<const sim::Line>& line) {
     Rig rig(line);
     const auto& in = rig.in();
     const auto berezovo = in.station("Берёзово");
-    Console old(21, "Старый", true), now(22, "Новый");
+    Console old(21, "Старый", 1), now(22, "Новый");
     rig.add(old);
     rig.add(now);
     rig.talk();
@@ -1411,7 +1413,7 @@ void test_old_console(const std::shared_ptr<const sim::Line>& line) {
     check(old.cable.unknown == 0, "no word of rules 7 goes to the older console (" + std::to_string(old.cable.unknown) + " texts)");
     check(now.cable.unknown > 0 && now.resyncs == 0, "they go to this program's console");
     // An older console that comes now: its first state is in its words too.
-    Console late(23, "Поздний", true);
+    Console late(23, "Поздний", 1);
     rig.add(late);
     rig.talk();
     late.link->ask_seat(dsp_at(in.station("Сосновка")));
@@ -1429,6 +1431,67 @@ void test_old_console(const std::shared_ptr<const sim::Line>& line) {
     rig.run(20);
     check(again.link->session() != nullptr && again.mirror.valid && shown(again.mirror.state, "НII") == Aspect::green_white,
           "the same person with this program sees the green and the lunar white");
+}
+
+// --- Rules 18: the three yellows to a console of level 6 (0.79.0) and to this program's
+
+void test_three_yellows(const std::shared_ptr<const sim::Line>& plain) {
+    // Н → 3П of Берёзово marked as a route's database marks a reception onto a part of a track. The consoles
+    // take the line's files, which know nothing of the mark: as an older program reads a server's line.
+    auto infra = std::make_shared<Infrastructure>(*plain->infra);
+    infra->three_yellows.push_back({infra->signal("Берёзово:Н"), infra->section("Берёзово:3П")});
+    infra->finish();
+    auto line = std::make_shared<sim::Line>(*plain);
+    line->infra = infra;
+    Rig rig(line);
+    const auto& in = rig.in();
+    const auto berezovo = in.station("Берёзово");
+    const auto n = in.signal("Берёзово:Н");
+    Console old(31, "Прежний", 6), now(32, "Новый");
+    rig.add(old);
+    rig.add(now);
+    rig.talk();
+    check(old.link->error().empty() && now.link->error().empty(), "three yellows: both take the line, its hash as before");
+    old.link->ask_seat(dsp_at(berezovo));
+    now.link->ask_seat(dsp_at(in.station("Кедровая")));
+    rig.talk();
+    rig.run(3);
+    check(old.link->session() != nullptr && now.link->session() != nullptr, "three yellows: both sit");
+    if (!old.link->session() || !now.link->session()) return;
+    // The station is his, the automation's routes taken off (as test_old_console does).
+    ask(old, RequestControl{berezovo, true});
+    for (int i = 0; i < 600 && !rig.st().stations[ix(berezovo)].directive; ++i) rig.run(1);
+    ask(old, AcceptControl{berezovo, true});
+    rig.run(3);
+    for (int round = 0; round < 3; ++round) {
+        std::vector<RouteInstanceId> standing;
+        for (const auto& inst : rig.st().routes)
+            if (in.at(inst.route).station == berezovo) standing.push_back(inst.id);
+        for (const auto id : standing) ask(old, CancelRoute{id});
+        rig.run(80);
+    }
+    SetRoute r;
+    r.start = n;
+    r.end.section = in.section("Берёзово:3П");
+    const auto id = ask(old, r);
+    rig.run(60);
+    check(old.reply_to(id) && old.reply_to(id)->outcome == Outcome::done, "three yellows: Н → 3П is set by the console of level 6");
+    check(rig.st().signals[ix(n)].shown == Aspect::three_yellow, "the server shows three yellows on Н");
+    check(now.mirror.valid && now.mirror.state.signals[ix(n)].shown == Aspect::three_yellow, "this program's console sees them");
+    check(old.mirror.valid && old.mirror.state.signals[ix(n)].shown == Aspect::two_yellow, "the console of level 6 sees two");
+    // Many digests later: it has never asked for the state again.
+    rig.run(600);
+    State known = rig.st();
+    for_level(6, known);
+    State copy = old.mirror.state;
+    copy.tick = known.tick;
+    check(old.mirror.valid && copy == known, "its copy is the server's state in its words");
+    check(rig.same(now), "this program's console has the server's state as it is");
+    check(old.resyncs == 0 && old.snapshots == 1 && old.link->counts().broken == 0,
+          "it never asks for the state again: " + std::to_string(old.resyncs) + " asks, " + std::to_string(old.snapshots) + " snapshots, " +
+              std::to_string(old.link->counts().broken) + " texts unread");
+    check(old.cable.three == 0 && now.cable.three > 0, "the word goes to this program's console alone (" + std::to_string(old.cable.three) + ", " +
+                                                           std::to_string(now.cable.three) + " texts)");
 }
 
 // --- Rules 16: a console asks for the invitation at a signal with no lunar-white lens
@@ -1465,7 +1528,7 @@ void test_invitation_light(const std::shared_ptr<const sim::Line>& line) {
         Rig rig(other);
         const auto& in = rig.in();
         const auto berezovo = in.station("Берёзово");
-        Console c(older ? 31u : 32u, older ? "Старый" : "Новый", older);
+        Console c(older ? 31u : 32u, older ? "Старый" : "Новый", older ? 1 : console_level);
         rig.add(c);
         rig.talk();
         c.link->ask_seat(dsp_at(berezovo));
@@ -1621,6 +1684,7 @@ int main() {
     test_rubbish(loaded.line);
     test_flood(loaded.line);
     test_old_console(loaded.line);
+    test_three_yellows(loaded.line);
     test_invitation_light(loaded.line);
     test_variant_way();
     if (failures != 0) {

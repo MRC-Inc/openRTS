@@ -526,7 +526,8 @@ void test_aspects(const std::shared_ptr<const sim::Line>& line) {
     }
     {
         // The names of the new aspects are written and read.
-        for (const auto a : {Aspect::yellow_flashing, Aspect::yellow_white, Aspect::green_white, Aspect::two_yellow_white, Aspect::two_yellow_flashing_white}) {
+        for (const auto a : {Aspect::yellow_flashing, Aspect::yellow_white, Aspect::green_white, Aspect::two_yellow_white, Aspect::two_yellow_flashing_white,
+                             Aspect::three_yellow}) {
             check(train_aspect(a), "a train goes by aspect " + name(a));
             check(a == Aspect::yellow_flashing || with_white(a) == a, "the white is not added twice");
         }
@@ -3838,8 +3839,9 @@ void test_compound(const std::shared_ptr<const sim::Line>& line) {
             check(played.ok() && played.matches, "and plays to its hash");
         }
     }
-    // An older console (level 5): the routes one each by itself, no setting, its hash right.
-    for (const int level : {5, console_level}) {
+    // An older console (level 5): the routes one each by itself, no setting, its hash right. One of level 6
+    // (before the three yellows of level 7) has the compound route whole.
+    for (const int level : {5, 6, console_level}) {
         Rig rig(line, with(), at);
         sim::SeatOf seat;
         seat.user = sim::player_user;
@@ -3872,7 +3874,7 @@ void test_compound(const std::shared_ptr<const sim::Line>& line) {
         const bool today = level >= 6;
         const bool linked = std::any_of(mirror.state.routes.begin(), mirror.state.routes.end(), [](const RouteInstance& r) { return r.next != RouteInstanceId::none; });
         check(mirror.valid && mirror.state.routes.size() == 3 && linked == today && mirror.state.stations[0].compound == today && digests > 0,
-              today ? "this program's console has the compound route" : "an older console has three routes and nothing of the rest");
+              (today ? "a console has the compound route (level " : "an older console has three routes and nothing of the rest (level ") + std::to_string(level) + ")");
         // Its cancel at Н takes the others with it: the rule is the server's.
         for (const auto& inst : mirror.state.routes)
             if (rig.in().at(inst.route).start == rig.signal("Н")) (void)session.send(CancelRoute{inst.id});
@@ -3900,6 +3902,113 @@ void test_compound(const std::shared_ptr<const sim::Line>& line) {
         const auto wrong = wire::decode(type, text, rig.in(), there);
         const auto* same = std::get_if<PreviewAnswer>(&there);
         check(wrong.empty() && same && same->chain == answer.chain && same->reasons == answer.reasons, "and reads back with its way: " + wrong);
+    }
+}
+
+// Rules 18: the three yellows of a reception onto a part of a track, up to the signal that divides it
+// (Infrastructure::three_yellows). On the line with two parks, Н → IП marked: straight, НМ1 at its end.
+void test_three_yellows(const std::shared_ptr<const sim::Line>& plain) {
+    if (!plain) return;
+    const std::string at = "Парковая";
+    auto infra = std::make_shared<Infrastructure>(*plain->infra);
+    infra->three_yellows.push_back({infra->signal(at + ":Н"), infra->section(at + ":IП")});
+    infra->finish();
+    check(infra->hash == plain->infra->hash, "the mark is not in the line's hash: an older console takes the line");
+    auto marked = std::make_shared<sim::Line>(*plain);
+    marked->infra = infra;
+    const std::shared_ptr<const sim::Line> line = marked;
+    for (const auto& r : infra->routes)
+        check(r.three_yellows == (r.kind == RouteKind::train && r.start == infra->signal(at + ":Н") && r.destination == infra->section(at + ":IП")),
+              "the mark is on its routes alone: " + r.name);
+    SignalId pre = SignalId::none;
+    for (std::size_t i = 0; i < infra->signals.size(); ++i)
+        if (infra->signals[i].kind == SignalKind::block && !infra->signals[i].als_only && infra->signals[i].next == infra->signal(at + ":Н")) pre = static_cast<SignalId>(i);
+    check(pre != SignalId::none, "a block signal stands before Н");
+    if (pre == SignalId::none) return;
+    const auto before = [&](const Rig& rig) { return rig.st().signals[ix(pre)].shown; };
+    {
+        // The line without the mark: one yellow, as rules 17 have it.
+        Rig rig(plain, {}, at);
+        rig.run(2);
+        (void)rig.command(rig.route("Н", "IП"));
+        rig.run(60);
+        check(rig.shown("Н") == Aspect::yellow && before(rig) == Aspect::green, "no mark: one yellow straight, the green before it");
+    }
+    {
+        Rig rig(line, {}, at);
+        rig.run(2);
+        const auto set = rig.command(rig.route("Н", "IП"));
+        check(set.outcome == Outcome::done, "Н → IП is set: " + rig.why(set));
+        rig.run(60);
+        check(rig.shown("Н") == Aspect::three_yellow, "up to the closed НМ1: three yellows, the way straight or not");
+        check(before(rig) == Aspect::yellow_flashing, "the signal before it: the yellow flashing");
+        check(rig.said("три жёлтых"), "the journal says so");
+        State back;
+        const auto error = state_from(state_value(rig.st(), rig.in()), rig.in(), back);
+        check(error.empty() && back == rig.st(), "the state with it reads back: " + error);
+        // НМ1 opens: what a straight reception shows; it closes: the three yellows again.
+        const auto on = rig.command(rig.route("НМ1", "IАП"));
+        rig.run(60);
+        check(rig.shown("НМ1") == Aspect::yellow && rig.shown("Н") == Aspect::green && before(rig) == Aspect::green, "НМ1 open: the green on Н, as before");
+        (void)rig.command(CancelRoute{on.instance});
+        rig.run(1);
+        check(rig.shown("НМ1") == Aspect::red && rig.shown("Н") == Aspect::three_yellow, "НМ1 closed: three yellows again");
+    }
+    {
+        Rig rig(line, {}, at);
+        rig.run(2);
+        (void)rig.command(rig.route("Н", "3П"));
+        rig.run(60);
+        check(rig.shown("Н") == Aspect::two_yellow, "onto a track the mark does not name: two yellows, a route signal at its end or not");
+    }
+    // The consoles by their level: before level 7 two yellows, every digest right.
+    check(state_level == 7 && for_level(6, Aspect::three_yellow) == Aspect::two_yellow && for_level(1, Aspect::three_yellow) == Aspect::two_yellow &&
+              for_level(7, Aspect::three_yellow) == Aspect::three_yellow,
+          "the three yellows are words of level 7");
+    for (const int level : {1, 5, 6, console_level}) {
+        Rig rig(line, {}, at);
+        sim::SeatOf seat;
+        seat.user = sim::player_user;
+        seat.session = 1;
+        seat.level = level;
+        sim::LocalSession session(*rig.sim, Role::dsp, rig.in().station(at), std::move(seat));
+        Mirror mirror;
+        mirror.infra = plain->infra; // an older console has the line without the mark
+        int digests = 0;
+        const auto run = [&](int ticks) {
+            for (int i = 0; i < ticks; ++i) {
+                session.on_step(rig.sim->step());
+                std::vector<Message> messages;
+                session.poll(messages);
+                for (auto& m : messages) {
+                    if (const auto* s = std::get_if<Snapshot>(&m)) mirror.apply(*s);
+                    else if (const auto* c = std::get_if<Changes>(&m)) check(mirror.apply(*c), "the changes follow one another");
+                    else if (const auto* d = std::get_if<Digest>(&m)) {
+                        ++digests;
+                        check(mirror.check(*d), "the copy agrees with the server's hash (level " + std::to_string(level) + ")");
+                    }
+                }
+            }
+        };
+        run(2);
+        (void)session.send(rig.route("Н", "IП"));
+        run(120);
+        const auto shown = mirror.state.signals[ix(rig.signal("Н"))].shown;
+        check(mirror.valid && digests > 0 && rig.shown("Н") == Aspect::three_yellow && shown == (level >= 7 ? Aspect::three_yellow : Aspect::two_yellow),
+              level >= 7 ? "this program's console has three yellows" : "an older console has two (level " + std::to_string(level) + ")");
+    }
+    // The lenses its picture needs: a third yellow where the mast's own set has fewer.
+    {
+        auto lit = std::make_shared<Infrastructure>(*infra);
+        const auto id = lit->signal(at + ":Н");
+        const auto lenses = [&](const std::string& own) {
+            lit->signals[ix(id)].lenses = own;
+            return lenses_shown(*lit, id);
+        };
+        check(lenses("ЖЖКЖ") == "ЖЖКЖ" && lenses("ЖЗКЖ") == "ЖЗКЖЖ" && lenses("ЖЗК") == "ЖЗКЖЖ" && lenses("").empty(), "three yellow lenses where the route shows them");
+        lit->three_yellows.clear();
+        lit->finish();
+        check(lenses("ЖЗК") == "ЖЗКЖ" && lenses("ЖЗКЖ") == "ЖЗКЖ", "without the mark two, as before (Н → 3П is over a minus)");
     }
 }
 
@@ -4339,6 +4448,7 @@ int main(int argc, char** argv) {
     test_queue_rules(loaded.line);
     test_yard();
     test_compound(two_parks_line());
+    test_three_yellows(two_parks_line());
     test_cars();
     test_beyond_entry(loaded.line);
     test_timetable_stops(loaded.line);
