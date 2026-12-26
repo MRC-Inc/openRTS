@@ -193,6 +193,30 @@ WGPUCommandBuffer finish_commands(const WGPUCommandEncoder encoder) {
     return commands;
 }
 
+void clear_new_targets(const WGPUDevice device, const std::initializer_list<WGPUTextureView> views) {
+    const auto encoder = wgpuDeviceCreateCommandEncoder(device, nullptr);
+    for (const auto view : views) {
+        if (!view) continue;
+        const WGPURenderPassColorAttachment colour{
+            .view = view,
+            .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED,
+            .loadOp = WGPULoadOp_Clear,
+            .storeOp = WGPUStoreOp_Store,
+            .clearValue = {0.0, 0.0, 0.0, 0.0},
+        };
+        const WGPURenderPassDescriptor descriptor{.colorAttachmentCount = 1, .colorAttachments = &colour};
+        const auto pass = wgpuCommandEncoderBeginRenderPass(encoder, &descriptor);
+        wgpuRenderPassEncoderEnd(pass);
+        wgpuRenderPassEncoderRelease(pass);
+    }
+    const auto commands = finish_commands(encoder);
+    const auto queue = wgpuDeviceGetQueue(device);
+    if (commands) wgpuQueueSubmit(queue, 1, &commands);
+    wgpuQueueRelease(queue);
+    if (commands) wgpuCommandBufferRelease(commands);
+    wgpuCommandEncoderRelease(encoder);
+}
+
 std::string_view graphics_backend_key(const GraphicsBackend backend) noexcept {
     switch (backend) {
     case GraphicsBackend::vulkan: return "vulkan";

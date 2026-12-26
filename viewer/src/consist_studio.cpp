@@ -1238,6 +1238,7 @@ struct ConsistStudio::Impl {
         if (!view.hdr.view || !view.depth.view || (samples > 1 && !view.msaa.view)) return false;
         const auto drawn_and_read = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
         if (over) view.over = make_texture(device, frame_width, frame_height, renderer::hdr_format, drawn_and_read, 1, 8);
+        if (samples > 1) renderer::clear_new_targets(device, {view.hdr.view, over ? view.over.view : nullptr});
         if (marks) {
             view.marked = make_texture(device, frame_width, frame_height, renderer::pick_format, drawn_and_read, 1, 4);
             view.marked_depth = make_texture(device, frame_width, frame_height, renderer::depth_format, WGPUTextureUsage_RenderAttachment, 1, 4);

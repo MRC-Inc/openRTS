@@ -215,6 +215,7 @@ struct SceneTargets {
             };
             colour = wgpuDeviceCreateTexture(device, &colour_descriptor);
             if (colour) colour_view = wgpuTextureCreateView(colour, nullptr);
+            renderer::clear_new_targets(device, {colour_view});
             with_colour = true;
         }
         const WGPUTextureDescriptor depth_descriptor{
@@ -299,7 +300,10 @@ struct GameViewTarget {
                  WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc, 1);
         make(depth, depth_view, renderer::depth_format,
              WGPUTextureUsage_RenderAttachment | (sampled_depth ? WGPUTextureUsage_TextureBinding : WGPUTextureUsage_None), sample_count);
-        if (sample_count > 1) make(msaa, msaa_view, scene_format, WGPUTextureUsage_RenderAttachment, sample_count);
+        if (sample_count > 1) {
+            make(msaa, msaa_view, scene_format, WGPUTextureUsage_RenderAttachment, sample_count);
+            renderer::clear_new_targets(device, {colour_view, hdr_view});
+        }
         width = w;
         height = h;
         samples = sample_count;
@@ -778,6 +782,7 @@ private:
             };
             hdr_ = wgpuDeviceCreateTexture(device_, &hdr);
             if (hdr_) hdr_view_ = wgpuTextureCreateView(hdr_, nullptr);
+            renderer::clear_new_targets(device_, {hdr_view_});
         }
     }
 

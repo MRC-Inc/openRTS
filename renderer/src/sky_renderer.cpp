@@ -22,6 +22,7 @@
 
 #include <openrts/formats/ace_file.hpp>
 #include <openrts/renderer/rts_material.hpp>
+#include <openrts/renderer/webgpu_context.hpp>
 #include <openrts/renderer/webgpu_texture.hpp>
 #include "shader_code.hpp"
 
@@ -397,6 +398,7 @@ struct SkyRenderer::Impl {
             };
             probe_faces[face] = wgpuTextureCreateView(probe_texture, &face_view);
         }
+        clear_new_targets(device, {probe_faces[0], probe_faces[1], probe_faces[2], probe_faces[3], probe_faces[4], probe_faces[5]});
         if (samples > 1) {
             const WGPUTextureDescriptor msaa{
                 .usage = WGPUTextureUsage_RenderAttachment,
