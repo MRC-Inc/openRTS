@@ -1453,9 +1453,9 @@ std::vector<SavpeAnnouncement> SavpeDevice::update(const std::optional<double> a
     }
     // The last stop told of ahead, the stop before it behind.
     if (const std::size_t last = n - 1; !foretold_ && !arrived_[last] && v > standing_speed) {
-        const double before = (std::min)(along_[last] - terminus_before, arrival_at(last) - terminus_lead);
+        const double before = along_[last] - static_cast<double>(stops_[last].length) - terminus_before;
         const double from = (std::max)(before, last > 0 ? along_[last - 1] + beyond(last - 1) : 0.0);
-        if (at > from && at <= along_[last] - terminus_least) {
+        if (at > from && at <= arrival_at(last) - terminus_gap) {
             if (auto files = terminus_files(); !files.empty()) {
                 foretold_ = true;
                 foretold_at_ = at;

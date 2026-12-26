@@ -325,7 +325,7 @@ struct SavpeAnnouncement {
         welcome,   // at the first stop: "добро пожаловать, поезд следует до" the last, "со всеми остановками"
         departure, // standing ~15 s at a stop (or past it): "следующая" B, "двери закрываются"
         arrival,   // at the platform's beginning (SavpeDevice::arrival_at): its name, "следующая" B, or "конечная"
-        terminus,  // ~1000 m before the last one's: "перед конечной", its name, "вещи"
+        terminus,  // ~1000 m before the last one's platform: "перед конечной", its name, "вещи"
     };
     Kind kind = Kind::arrival;
     std::size_t stop{};             // the stop named: the next one leaving, the one reached arriving, the last welcoming
@@ -343,14 +343,12 @@ public:
     // in coming (testers 2026-12-26, of 100 m before it). By the place
     // alone: no signal has a part in it.
     static constexpr double arrival_before = 200.0;  // m before the platform's far end
-    // The last stop told of ahead (testers 2026-12-25): so far before its far
-    // end (terminus_lead before the arrival's place at the latest: a long
-    // platform), or once the stop before is behind; with less than
-    // terminus_least to go it is said with the arrival, in one. The arrival
-    // follows it no nearer than terminus_gap.
+    // The last stop told of ahead (testers 2026-12-25): so far before its
+    // platform's beginning (testers 2026-12-26: as the arrival; until then
+    // its far end, so a long platform's was told of nearer), or once the stop
+    // before is behind; with less than terminus_gap to the arrival's place it
+    // is said with the arrival, in one.
     static constexpr double terminus_before = 1000.0;
-    static constexpr double terminus_least = 400.0;
-    static constexpr double terminus_lead = 400.0;
     static constexpr double terminus_gap = 200.0;
     static constexpr float departure_after = 15.0f;  // s standing at a stop
     static constexpr double departure_lead = 15.0;   // s before the timetable's departure

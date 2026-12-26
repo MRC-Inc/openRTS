@@ -155,11 +155,11 @@ the train's route (each stop's far end from `savpe_stops`):
   show. A train held right
   before the platform is not at the stop: its arrival is said once it goes
   on;
-- moving, 1000 m before the last stop's far end (2026-12-25, testers;
-  with a platform over 500 m, 400 m before its arrival): "перед конечной",
-  its name, "вещи", when there is a `перед конечной` file (below). With the
-  stop before nearer than that, right past it, the arrival 200 m on or
-  more; with less than 400 m to go, all of it on arriving, in one;
+- moving, 1000 m before the last stop's platform begins (2026-12-25,
+  testers; till 2026-12-26, before its far end): "перед конечной", its
+  name, "вещи", when there is a `перед конечной` file (below). With the
+  stop before nearer than that, right past it; with less than 200 m to the
+  arrival's place, all of it on arriving, in one;
 - a stop passed beyond its zone without standing (200 m, nearer by the
   next stop): "следующая" for the one after it.
 
@@ -389,9 +389,9 @@ PCM 16 bits".
   name ("Уважаемые пассажиры, наш поезд прибывает на конечную станцию"),
   `вещи.wav` after it all ("При выходе из поезда не забывайте свои
   вещи"), each optional. Since 2026-12-25 (testers) these are two
-  announcements: 1000 m before, `перед конечной` + the name + `вещи`; on
+  announcements: 1000 m before its platform, `перед конечной` + the name + `вещи`; on
   arriving, the name + `конечная`. Without `перед конечной`, or with less
-  than 400 m to the last stop already, one on arriving: `перед конечной` +
+  than 200 m to the arrival's place already, one on arriving: `перед конечной` +
   the name + `конечная` + `вещи`, what there is of them; or
   `before_terminus`, `belongings`; or `перед кінцевою`, `речі`.
 

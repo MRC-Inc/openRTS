@@ -128,9 +128,9 @@ void device_checks() {
             return said;
         };
         auto said = ride({1000.0, 3000.0, 6000.0}, 3300.0, phrases);
-        check(said.size() == 2 && said[0].second.kind == Kind::terminus && std::abs(said[0].first - 5000.0) < 3.0 &&
+        check(said.size() == 2 && said[0].second.kind == Kind::terminus && std::abs(said[0].first - (5000.0 - stops[2].length)) < 3.0 &&
                   said[0].second.files == Files{"pered.wav", "c.wav", "veschi.wav"},
-              "1000 m before the last: перед конечной, its name, вещи");
+              "1000 m before the last's platform: перед конечной, its name, вещи");
         check(said.size() == 2 && said[1].second.kind == Kind::arrival && std::abs(said[1].first - 5800.0) < 3.0 &&
                   said[1].second.files == Files{"c.wav", "konech.wav"},
               "at its platform's beginning: its name, конечная");
@@ -145,7 +145,17 @@ void device_checks() {
         // Nearer still: all of it on arriving, in one.
         said = ride({1000.0, 5350.0, 6000.0}, 5610.0, phrases);
         check(said.size() == 1 && said[0].second.files == Files{"pered.wav", "c.wav", "konech.wav", "veschi.wav"},
-              "under 400 m to go: one announcement, all four (" + std::to_string(said.size()) + ")");
+              "under 200 m to the arrival's place: one announcement, all four (" + std::to_string(said.size()) + ")");
+        // The same at a long platform: 150 m to its beginning, 700 m to its far end.
+        {
+            const auto usual = stops;
+            stops[2].length = 550.0;
+            said = ride({1000.0, 5100.0, 6000.0}, 5120.0, phrases);
+            check(said.size() == 2 && said[0].second.kind == Kind::departure && said[1].second.kind == Kind::arrival &&
+                      said[1].second.files == Files{"pered.wav", "c.wav", "konech.wav", "veschi.wav"} && std::abs(said[1].first - 5450.0) < 3.0,
+                  "a long platform right behind the stop before: one announcement at its beginning (" + std::to_string(said.size()) + ")");
+            stops = usual;
+        }
         // No "перед конечной": as before.
         auto without = phrases;
         without.before_terminus.clear();
@@ -163,7 +173,7 @@ void device_checks() {
             stops[1].length = stops[2].length = length;
             const double lead = (std::max)(200.0, length);
             said = ride({1000.0, 3000.0, 6000.0}, 3300.0, phrases);
-            check(said.size() == 2 && said[0].second.kind == Kind::terminus && std::abs(said[0].first - (std::min)(5000.0, 5600.0 - lead)) < 3.0 &&
+            check(said.size() == 2 && said[0].second.kind == Kind::terminus && std::abs(said[0].first - (5000.0 - length)) < 3.0 &&
                       said[1].second.kind == Kind::arrival && std::abs(said[1].first - (6000.0 - lead)) < 3.0,
                   "the last stop's platform of " + std::to_string(length) + " m: its announcements by its beginning");
             SavpeDevice train(stops, {1000.0, 3000.0, 6000.0}, phrases);
