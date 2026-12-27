@@ -770,11 +770,10 @@ public:
                                     simulation::PathPlan plan;
                                     plan.name = "route";
                                     plan.start = {end->node(), end->offset(), rear ? !end->forward() : end->forward()};
-                                    // The points to pass, in order (as the single
-                                    // player's path editor's), then the end.
+                                    // The points to pass, marked in any order, then the end.
                                     for (const auto& p : via) plan.points.push_back({.kind = simulation::PlanPointKind::via, .node = p.node, .offset = p.offset});
                                     plan.points.push_back({.kind = simulation::PlanPointKind::end, .node = to.node, .offset = to.offset});
-                                    auto route = simulation::build_route(*network, plan);
+                                    auto route = simulation::build_route(*network, simulation::order_points(*network, std::move(plan)));
                                     if (!route.ok() || route.legs.size() != 1) continue;
                                     // Not through a train standing there (testers
                                     // 2026-11-21: the shortest way ran through them).

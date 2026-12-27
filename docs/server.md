@@ -447,7 +447,7 @@ openRTS itself is the console (the user's choice, 2026-11-09):
 - **Setting a route on the server's map (2026-11-26):** a train's menu,
   "Set a route" (or "Edit the route" for one the map set) turns the map
   into a route mode, the panel greyed under what is asked: a right click on
-  the track sets the end, then points to pass in order (or moves the end);
+  the track sets the end, then points to pass (or moves the end);
   on a junction, the branch to take (or any); anywhere, the order ("Train
   order", "Shunting order", "By the invitation signal", since 2026-12-03
   chosen first: the way shown is the order's), "Turn the direction" (from
@@ -455,7 +455,11 @@ openRTS itself is the console (the user's choice, 2026-11-09):
   the invitation signal), or cancel (Esc too). The way it would take is
   drawn as it is asked (blue; white for shunting, pale blue by the
   invitation signal): the shortest way through the points by the chosen
-  branches, never through another train's track
+  branches, whatever order they were marked in (since 2026-12-27: a point
+  marked past a station, then one on its side track, had no way, or one of
+  hundreds of km through a loop and back; the map numbers them as the way
+  passes them, up to ten are put in order: `simulation::order_points`),
+  never through another train's track
   (`GameServer::preview_route`), nothing set until confirmed. Confirmed
   (`set_requested_route`), its junctions are thrown and held till the rear
   passes them; a train order opens its manual signals facing the train; a
@@ -749,7 +753,8 @@ openRTS itself is the console (the user's choice, 2026-11-09):
   stand; the dispatcher throws them till the line runs where the train
   should go, then right-clicks it: "Конец маршрута здесь" sends that
   length (`0x4619`) and nothing else, as RTS's console. "Маршрут для
-  выбранного поезда сюда" (the shortest way, with points to pass) stays.
+  выбранного поезда сюда" (the shortest way, with points to pass, marked in
+  any order) stays.
 - **Switches as RTS sets them** (2026-11-21): a switch stays where it was
   set. A player's train that runs through one (trailing, from the other
   branch) or leaves one behind (back to `MainRoute`, or the next train's

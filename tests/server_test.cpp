@@ -1864,6 +1864,31 @@ void map_routes() {
     const auto branch = game.preview_route(1, wrong_branch);
     check(!branch.ok && branch.error.find("branches chosen") != std::string::npos, "a branch that does not lead there: " + branch.error);
 
+    // Points to pass marked in any order (testers 2026-12-27): the farther one first.
+    {
+        server::GameServer::RouteRequest marked;
+        marked.end = simulation::TrackLocation{3, 90.0, true};
+        marked.via = {{3, 50.0, true}, {1, 60.0, true}};
+        const auto way = game.preview_route(1, marked);
+        check(way.ok && std::abs(way.leg.length() - (55.0 + 90.0)) < 0.5, "points marked farthest first: 145 m through both: " + way.error);
+        std::string result;
+        check(game.set_requested_route(1, marked, result, &way.leg), "and the way shown is set: " + result);
+        const auto kept = game.route_request(1);
+        check(kept && kept->via.size() == 2 && kept->via[0].node == 3, "kept for editing as they were marked");
+        check(game.cancel_route(1, error), "and cancelled: " + error);
+        // One of them on the other track: said which.
+        marked.via = {{3, 50.0, true}, {2, 30.0, true}};
+        const auto apart = game.preview_route(1, marked);
+        check(!apart.ok && apart.error == "no track leads there from the train through these points (not on the way: 2)", "a point off the way named: " + apart.error);
+        ui::set_ui_language(ui::UiLanguage::russian);
+        const auto apart_ru = game.preview_route(1, marked);
+        check(apart_ru.error == "от поезда туда нет пути через эти точки (не по дороге: 2)", "and in Russian: " + apart_ru.error);
+        ui::set_ui_language(ui::UiLanguage::english);
+        marked.via.clear();
+        marked.end = simulation::TrackLocation{1, 5.0, true};
+        check(game.preview_route(1, marked).error.find("behind the train") != std::string::npos, "the other reasons as before");
+    }
+
     // The track sections (2026-12-03): B stands on node 2 (60-92 m), no
     // signal on it. A train route onto it is refused; a shunting order and a
     // reception by the invitation signal end 5 m short of B's cars.

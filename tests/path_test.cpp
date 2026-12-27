@@ -170,6 +170,75 @@ void test_routes(const TrackNetwork& net) {
     }
 }
 
+// Points to pass marked on a map in any order (testers 2026-12-27, Киевский
+// ход: a point past Нара marked first, then a side track of Нара: no way, or
+// 390 km through the loop at the route's far end and back). The station of
+// station() with a loop to turn round on at its far end:
+// end 10 - [1: 1000 m] - 20 - main [2] / side [3] (400 m) - 21 - [4: 1000 m] - 22 - loop [5: 2000 m] back to 22.
+void test_marked_points() {
+    const std::string nodes =
+        vector_node(1, 10, 0, 0, pin(10, 1) + pin(20, 1)) + junction_node(20, pin(1, 0) + pin(2, 1) + pin(3, 1), 55, 1000)
+        + vector_node(2, 4, 0, 1000, pin(20, 0) + pin(21, 0)) + vector_node(3, 4, 5, 1000, pin(20, 0) + pin(21, 0))
+        + junction_node(21, pin(4, 1) + pin(2, 0) + pin(3, 0), 56, 1400) + vector_node(4, 10, 0, 1400, pin(21, 1) + pin(22, 1))
+        + junction_node(22, pin(4, 0) + pin(5, 1) + pin(5, 0), 57, 2400) + vector_node(5, 20, 0, 2400, pin(22, 0) + pin(22, 0))
+        + end_node(10, pin(1, 1));
+    const std::string tdb = "SIMISA@@@@@@@@@@JINX0T0t______\nTrackDB ( Serial ( 1 ) TrackNodes ( 22\n" + nodes + ") TrItemTable ( 0\n) )\n";
+    auto sections = formats::parse_track_sections(sections_text);
+    auto db = formats::parse_track_database(tdb);
+    check(sections.ok() && db.ok(), "the station with a loop parses: " + db.error);
+    const TrackNetwork net(std::move(db), std::move(sections));
+    const auto via = PlanPointKind::via, end = PlanPointKind::end;
+    const auto length = [](const simulation::TrainRoute& route) { return route.ok() && route.legs.size() == 1 ? route.legs.front().length() : -1.0; };
+
+    // Past the station, then on its side track, then the end: marked backwards.
+    PathPlan plan{.name = "marked", .start = {1, 100.0, true}, .points = {point(via, 4, 500.0), point(via, 3, 200.0), point(end, 4, 900.0)}};
+    check(!simulation::build_route(net, plan).ok(), "in the order marked no way leads there");
+    const auto ordered = simulation::order_points(net, plan);
+    const auto route = simulation::build_route(net, ordered);
+    check(near(length(route), 900.0 + 400.0 + 900.0), "in the way's own order: 2200 m through the side track: " + route.error);
+    check(ordered.points.size() == 3 && ordered.points[0].node == 3 && ordered.points[1].node == 4 && ordered.points[2].kind == end,
+          "the side track first, then the point past the station");
+    if (route.ok())
+        check(simulation::passing_numbers(route.legs.front(), {{4, 500.0}, {3, 200.0}, {2, 100.0}}) == std::vector<std::size_t>{2, 1, 3},
+              "the marks numbered as the way passes them, one off it last");
+    check(simulation::passing_numbers({}, {{4, 500.0}, {3, 200.0}}) == std::vector<std::size_t>{1, 2}, "with no way: as marked");
+
+    // The end on the loop, a point before it: the nearest way to the point
+    // comes round the loop's other end, past the place the end is at.
+    PathPlan loop{.name = "loop", .start = {4, 100.0, true}, .points = {point(via, 5, 1500.0), point(end, 5, 1900.0)}};
+    check(length(simulation::build_route(net, loop)) < 0.0, "the nearest way to the point leads on no farther");
+    check(near(length(simulation::build_route(net, simulation::order_points(net, loop))), 900.0 + 1900.0), "passed the other way: 2800 m");
+
+    // Back through the loop: the points on the way there and on the way back
+    // stay as marked, the same place twice too.
+    PathPlan back{.name = "back", .start = {4, 100.0, true}, .points = {point(via, 5, 1000.0), point(via, 3, 200.0), point(end, 1, 500.0)}};
+    const auto returned = simulation::order_points(net, back);
+    check(returned.points.size() == 3 && returned.points[0].node == 5 && returned.points[1].node == 3, "round the loop, then the side track on the way back");
+    check(near(length(simulation::build_route(net, returned)), 900.0 + 2000.0 + 1000.0 + 400.0 + 500.0), "4800 m round the loop and back");
+
+    // Chosen branches and tracks to avoid hold; nothing found: the plan as it was.
+    auto main_only = plan;
+    for (auto& p : main_only.points) p.branches = {{20, 0}};
+    check(simulation::order_points(net, main_only).points[0].node == 4, "a branch chosen away from the point: no order, the plan as it was");
+    auto shut = plan;
+    for (auto& p : shut.points) p.avoid = {1, 2, 3};
+    check(length(simulation::build_route(net, simulation::order_points(net, shut))) > 0.0, "a point on a track to avoid is still passed");
+    shut.points[1].node = 2;
+    check(simulation::order_points(net, shut).points[0].node == 2, "and the other track with it");
+
+    // A plan with a wait keeps its order: it is a train's path, not marks.
+    auto wait = plan;
+    wait.points[0].kind = PlanPointKind::wait;
+    check(simulation::order_points(net, wait).points[0].node == 4, "a path with a wait is left alone");
+    // As many points as are put in order, marked from the far end, and one more.
+    PathPlan many{.name = "many", .start = {1, 100.0, true}};
+    for (std::size_t i = 0; i < simulation::most_ordered_points; ++i) many.points.push_back(point(via, 4, 900.0 - 50.0 * static_cast<double>(i)));
+    many.points.push_back(point(end, 4, 950.0));
+    check(near(length(simulation::build_route(net, simulation::order_points(net, many))), 900.0 + 400.0 + 950.0), "ten points marked backwards");
+    many.points.insert(many.points.begin(), point(via, 4, 925.0));
+    check(near(simulation::order_points(net, many).points.front().offset, 925.0), "eleven: the plan as it was");
+}
+
 const std::string car_common = R"(
     Size ( 3m 4m 20m )
     WheelRadius ( 0.6m )
@@ -982,6 +1051,7 @@ int main() {
     auto net = station();
     test_routes(*net);
     test_older_paths(*net);
+    test_marked_points();
     test_reservations();
     test_start_ahead();
     test_places_past_a_switch();

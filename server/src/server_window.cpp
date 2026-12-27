@@ -1436,7 +1436,9 @@ private:
             }
         }
         ImGui::Separator();
-        if (!r.request.via.empty() && ImGui::MenuItem(tr("Remove the last point to pass"))) {
+        // The last one marked, by its number on the map.
+        if (!r.request.via.empty() &&
+            ImGui::MenuItem(trf("Remove the point to pass %zu", simulation::passing_numbers(r.preview.leg, r.request.via).back()).c_str())) {
             r.request.via.pop_back();
             r.dirty = true;
         }
@@ -1475,7 +1477,9 @@ private:
             const auto size = ImGui::CalcTextSize(text);
             draw->AddText(ImVec2(p.x - size.x * 0.5f, p.y - size.y * 0.5f), IM_COL32(255, 255, 255, 255), text);
         };
-        for (std::size_t i = 0; i < r.request.via.size(); ++i) dot(r.request.via[i], IM_COL32(0, 110, 255, 255), std::to_string(i + 1).c_str());
+        // Numbered as the way passes them (marked in any order).
+        const auto numbers = simulation::passing_numbers(r.preview.leg, r.request.via);
+        for (std::size_t i = 0; i < numbers.size(); ++i) dot(r.request.via[i], IM_COL32(0, 110, 255, 255), std::to_string(numbers[i]).c_str());
         if (r.request.end) dot(*r.request.end, IM_COL32(220, 30, 30, 255), "K");
         for (const auto& [node, branch] : r.request.branches) {
             if (const auto pose = network.point(node, 0.0)) {

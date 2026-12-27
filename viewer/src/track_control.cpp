@@ -998,9 +998,10 @@ void TrackControl::draw_map(TrainView& trains, const simulation::SignalSystem* s
             map_.lines.push_back({.points = map_.along(s.node, s.from, s.to), .colour = colour, .width = 6.0f, .over = true});
     }
     if (routing_.active) {
-        for (std::size_t i = 0; i < routing_.ask.via.size(); ++i) {
+        const auto numbers = routing_numbers();
+        for (std::size_t i = 0; i < numbers.size(); ++i) {
             if (const auto p = network_->point(routing_.ask.via[i].node, routing_.ask.via[i].offset))
-                map_.marks.push_back({.at = *p, .colour = IM_COL32(0, 110, 255, 255), .letter = std::to_string(i + 1),
+                map_.marks.push_back({.at = *p, .colour = IM_COL32(0, 110, 255, 255), .letter = std::to_string(numbers[i]),
                                       .letter_colour = IM_COL32(255, 255, 255, 255), .radius = 9.0f});
         }
         if (routing_.ask.end) {
@@ -2785,6 +2786,16 @@ void TrackControl::routing_banner() {
 #endif
 }
 
+// The points to pass as the server's way passes them (marked in any order).
+std::vector<std::size_t> TrackControl::routing_numbers() const {
+    simulation::RouteLeg leg;
+    if (routing_.preview && routing_.preview->ok)
+        for (const auto& s : routing_.preview->spans) leg.spans.push_back({.node = s.node, .forward = s.forward, .from = s.from, .to = s.to, .start = leg.length()});
+    std::vector<simulation::TrackLocation> places;
+    for (const auto& v : routing_.ask.via) places.push_back({v.node, v.offset});
+    return simulation::passing_numbers(leg, places);
+}
+
 void TrackControl::routing_menu() {
 #ifdef OPENRTS_HAS_IMGUI
     auto& r = routing_;
@@ -2822,7 +2833,7 @@ void TrackControl::routing_menu() {
         }
     }
     ImGui::Separator();
-    if (!r.ask.via.empty() && ImGui::MenuItem(tr("Remove the last point to pass"))) {
+    if (!r.ask.via.empty() && ImGui::MenuItem(trf("Remove the point to pass %zu", routing_numbers().back()).c_str())) {
         r.ask.via.pop_back();
         r.dirty = true;
     }

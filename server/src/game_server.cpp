@@ -8926,8 +8926,8 @@ GameServer::RoutePreview GameServer::preview_route(const std::uint32_t train, co
     }
     // The way from there, with the other trains' tracks avoided or not and
     // the chosen branches or not (and the held ones or not).
-    const auto attempt = [&](const bool rear, const bool keep_avoid, const bool keep_branches,
-                             const bool keep_held = false) -> std::optional<simulation::TrainRoute> {
+    const auto attempt = [&](const bool rear, const bool keep_avoid, const bool keep_branches, const bool keep_held = false,
+                             const std::vector<simulation::TrackLocation>* points = nullptr) -> std::optional<simulation::TrainRoute> {
         const auto from = start(rear);
         if (!from) return std::nullopt;
         simulation::PathPlan plan;
@@ -8937,11 +8937,12 @@ GameServer::RoutePreview GameServer::preview_route(const std::uint32_t train, co
                                                                 : keep_branches ? request.branches
                                                                                 : std::map<std::uint32_t, std::uint32_t>{};
         const std::set<std::uint32_t> away = keep_avoid ? avoid : std::set<std::uint32_t>{};
-        for (const auto& v : request.via)
+        for (const auto& v : points ? *points : request.via)
             plan.points.push_back({.kind = simulation::PlanPointKind::via, .node = v.node, .offset = v.offset, .branches = branches, .avoid = away});
         plan.points.push_back(
             {.kind = simulation::PlanPointKind::end, .node = request.end->node, .offset = request.end->offset, .branches = branches, .avoid = away});
-        return simulation::build_route(impl.network, plan);
+        // The points in the order the way runs, whatever order they were marked in.
+        return simulation::build_route(impl.network, simulation::order_points(impl.network, std::move(plan)));
     };
     const auto found = [](const std::optional<simulation::TrainRoute>& route) {
         return route && route->ok() && route->legs.size() == 1 && route->legs[0].length() > 0.5;
@@ -8974,9 +8975,16 @@ GameServer::RoutePreview GameServer::preview_route(const std::uint32_t train, co
             out.error = tr("the end is behind the train, and other trains stand on the way");
         } else if (!request.branches.empty() && found(attempt(request.rear_first, true, false))) {
             out.error = tr("the branches chosen at the junctions do not lead there");
-        } else if (!request.via.empty()) {
-            out.error = free ? tr("no track leads there from the signal through the points in this order")
-                             : tr("no track leads there from the train through the points in this order");
+        } else if (const std::vector<simulation::TrackLocation> straight; !request.via.empty() && found(attempt(request.rear_first, true, true, false, &straight))) {
+            out.error = free ? tr("no track leads there from the signal through these points") : tr("no track leads there from the train through these points");
+            // Those no way there passes even one at a time (a dead end, a track off to the side), by the
+            // numbers they have on the map without a way: as they were marked.
+            std::string off;
+            for (std::size_t i = 0; request.via.size() > 1 && i < request.via.size(); ++i) {
+                const std::vector single{request.via[i]};
+                if (!found(attempt(request.rear_first, true, true, false, &single))) off += (off.empty() ? "" : ", ") + std::to_string(i + 1);
+            }
+            if (!off.empty()) out.error += trf(" (not on the way: %s)", off.c_str());
         } else {
             out.error = free ? tr("no track leads there from the signal (the way it faces)") : tr("no track leads there from the train");
         }

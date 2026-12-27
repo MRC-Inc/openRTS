@@ -84,8 +84,8 @@ public:
         // RTS's hand route from the console: the selected train to a place
         // of the track (its junctions thrown, then 0x4619), cancelled; and
         // the route a train has (the distance left, laid from its rear).
-        // Through the points to pass in order (Track control's "Точка
-        // проезда"), not through another train; what was wrong, or empty.
+        // Through the points to pass (Track control's "Точка проезда"),
+        // marked in any order, not through another train; what was wrong, or empty.
         std::function<std::string(std::uint64_t train, const std::vector<simulation::TrackLocation>& via, const simulation::TrackLocation& to)> route_to;
         std::function<void(std::uint64_t train)> cancel_route;
         // Setting a route on the map as the server's own map does
@@ -415,6 +415,7 @@ private:
     void poll_routing();
     void routing_banner();
     void routing_menu();
+    [[nodiscard]] std::vector<std::size_t> routing_numbers() const;
     void draw_routing(ImDrawList* draw);
     std::vector<simulation::TrackLocation> route_via_;
     std::uint64_t route_via_train_ = 0;

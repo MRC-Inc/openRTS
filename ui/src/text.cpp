@@ -326,7 +326,7 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Move the end here", "Перенести конец сюда"},
         {"Take branch %u", "Вести по ветви %u"},
         {"Any branch (the shortest way)", "Любая ветвь (кратчайший путь)"},
-        {"Remove the last point to pass", "Убрать последнюю точку прохода"},
+        {"Remove the point to pass %zu", "Убрать точку прохода %zu"},
         {"By the invitation signal", "По пригласительному"},
         {"Set the train order", "Задать поездной маршрут"},
         {"Set the shunting order", "Задать маневровый маршрут"},

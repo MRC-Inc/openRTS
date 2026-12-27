@@ -54,6 +54,9 @@ struct PlanPoint {
     // many of them as it can; a place left out is counted (TrainRoute::missed).
     // `branches` are then preferred, not kept to.
     std::vector<std::vector<std::uint32_t>> places;
+    // The way it is passed along its node; empty: whichever is nearer
+    // (order_points sets it).
+    std::optional<bool> forward;
 };
 
 // An editable train path.
@@ -133,6 +136,22 @@ struct TrainRoute {
 // Resolves the plan on the network: each way between points is the
 // shortest (or the listed junctions, or the chosen branches).
 [[nodiscard]] TrainRoute build_route(const TrackNetwork& network, const PathPlan& plan);
+
+// A plan of one run whose points to pass were marked on a map, in whatever
+// order: the same points in the order, and each passed the way along its
+// track, that make the whole way the shortest (build_route's costs), the
+// marked order kept when it is as short. Testers 2026-12-27 (Киевский ход):
+// a point past Нара was marked first, then one on a side track of Нара, and
+// the way was asked for in that order: none, or 390 km through the loop at
+// the far end of the route and back. The end's `branches` and `avoid` are
+// every point's. The plan as it was: no point to pass, more than
+// `most_ordered_points` of them, a point that is not a plain one (a wait, a
+// reverse, `through`, `places`), or no order that leads there.
+inline constexpr std::size_t most_ordered_points = 10;
+[[nodiscard]] PathPlan order_points(const TrackNetwork& network, PathPlan plan);
+// The numbers of marked places as a leg passes them, from 1 (the maps'
+// marks); those not on it come after, in the order they were marked in.
+[[nodiscard]] std::vector<std::size_t> passing_numbers(const RouteLeg& leg, const std::vector<TrackLocation>& places);
 
 // A .pat as a plan (RTS 0x4886EC): TrackPDPs of kind 2 are junctions (the
 // junction node at that position), others are points on the track; the
