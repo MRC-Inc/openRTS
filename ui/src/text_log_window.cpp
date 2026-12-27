@@ -96,6 +96,7 @@ constexpr TextPair texts[] = {
     {" (the server takes no new players)", " (сервер не принимает новых игроков)"},
     {" (a wrong dispatcher password)", " (пароль диспетчера не подошёл)"},
     {" (not protocol 101)", " (протокол не 101)"},
+    {" (the server takes openRTS %s or newer, this one is %s)", " (серверу нужна openRTS %s или новее, здесь %s)"},
     {" (the server speaks openRTS's protocol 2 alone)", " (сервер понимает только протокол openRTS 2)"},
     {" (code 0x%x)", " (код 0x%x)"},
     {"net: logged in to %s as %s; route %s; season %d, weather %d; %s", "сеть: вход на %s под ником %s; маршрут %s; сезон %d, погода %d; %s"},

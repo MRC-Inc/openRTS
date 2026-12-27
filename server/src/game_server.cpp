@@ -2515,10 +2515,10 @@ void GameServer::received_message(const ConnectionId connection, const std::uint
     if (const auto fresh = impl.fresh.find(connection); fresh != impl.fresh.end()) {
         const auto address = fresh->second;
         impl.fresh.erase(fresh);
-        const auto refuse = [&](const net::v2::RefuseReason reason, const std::string& why) {
+        const auto refuse = [&](const net::v2::RefuseReason reason, const std::string& why, const std::string& needs = {}) {
             transport_.send_message(connection, static_cast<std::uint32_t>(MessageType::refuse),
                                     net::v2::encode(net::v2::Refuse{.reason = reason, .text = why, .oldest = net::v2::oldest_revision,
-                                                                    .newest = net::v2::revision}));
+                                                                    .newest = net::v2::revision, .needs = needs}));
             transport_.close(connection);
             impl.note(trf("%s: refused (%s)", address.c_str(), why.c_str()));
         };
@@ -2527,6 +2527,11 @@ void GameServer::received_message(const ConnectionId connection, const std::uint
         }
         const auto hello = net::v2::decode_hello(body);
         if (!hello) return refuse(net::v2::RefuseReason::broken, tr("a hello that does not read"));
+        if (net::v2::older_program(hello->program, options_.oldest_program)) {
+            return refuse(net::v2::RefuseReason::revision,
+                          trf("%s: older than openRTS %s, which the server asks for", hello->program.c_str(), options_.oldest_program.c_str()),
+                          options_.oldest_program);
+        }
         const auto revision = net::v2::common_revision(hello->oldest, hello->newest, net::v2::oldest_revision, newest_revision());
         if (revision == 0) {
             return refuse(net::v2::RefuseReason::revision,

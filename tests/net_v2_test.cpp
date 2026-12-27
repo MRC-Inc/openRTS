@@ -187,7 +187,16 @@ void messages() {
           "welcome");
 
     const auto r = decode_refuse(encode(Refuse{.reason = RefuseReason::nick_busy, .text = "the nick is taken", .oldest = 1, .newest = 3}));
-    check(r && r->reason == RefuseReason::nick_busy && r->text == "the nick is taken" && r->oldest == 1 && r->newest == 3, "refuse");
+    check(r && r->reason == RefuseReason::nick_busy && r->text == "the nick is taken" && r->oldest == 1 && r->newest == 3 && r->needs.empty(), "refuse");
+    const auto old = decode_refuse(encode(Refuse{.reason = RefuseReason::revision, .needs = "0.80.0"}));
+    check(old && old->reason == RefuseReason::revision && old->needs == "0.80.0", "refuse: the version the server asks for");
+    // Which programs are an openRTS older than the server's.
+    for (const char* program : {"openRTS 0.79.0", "openRTS 0.79.9 (nightly f1a6b90)", "openRTS 0.9.0", "openrts-arm", "openrts-arm 0.79.0", "openRTS", "openRTS bots"})
+        check(older_program(program, "0.80.0"), std::string("older than 0.80.0: ") + program);
+    for (const char* program : {"openRTS 0.80.0", "openRTS 0.80.0 (nightly f1a6b90)", "openRTS 0.80.1", "openRTS 1.0.0", "openrts-arm 0.100.0", "test", "", "another 0.1.0"})
+        check(!older_program(program, "0.80.0"), std::string("not older than 0.80.0: ") + program);
+    check(!older_program("openRTS 0.1.0", ""), "no version asked for: none is older");
+    check(!older_program("openrts-arm", "0.79.0"), "an openRTS that names no version is taken for 0.79.0");
     const auto b = decode_bye(encode(Bye{.reason = ByeReason::kicked, .text = "kicked"}));
     check(b && b->reason == ByeReason::kicked && b->text == "kicked", "bye");
     const auto pi = decode_ping(encode(Ping{.sequence = 9, .sent_us = 123456789012ull}));

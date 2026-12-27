@@ -15,6 +15,7 @@
 #include <random>
 #include <thread>
 
+#include <openrts/core/core.hpp>
 #include <openrts/net/packages.hpp>
 #include <openrts/net/play.hpp>
 #include <openrts/net/snapshot.hpp>
@@ -472,7 +473,7 @@ void BotSwarm::start() {
     std::vector<std::thread> logins;
     for (auto& bot : bots_) {
         logins.emplace_back([this, b = bot.get()] {
-            b->connection.set_program("openRTS bots");
+            b->connection.set_program("openRTS bots " + core::version_text());
             const auto login = b->connection.connect(options_.address, from_utf8(b->nick), options_.timeout_ms, false, {}, options_.protocol);
             if (!login.ok()) {
                 b->state = Bot::State::failed;
@@ -715,7 +716,7 @@ BotCheck BotSwarm::check() {
         Bot fresh;
         fresh.plain = true;
         fresh.nick = options_.prefix.substr(0, 10) + "chk" + std::to_string(round);
-        fresh.connection.set_program("openRTS bots");
+        fresh.connection.set_program("openRTS bots " + core::version_text());
         const auto login = fresh.connection.connect(options_.address, from_utf8(fresh.nick), options_.timeout_ms, false, {}, options_.protocol);
         if (!login.ok()) {
             out.problems.push_back("the check's own bot could not log in: " + login.error);

@@ -124,6 +124,11 @@ std::unique_ptr<ServerSession> ServerSession::start(SessionSettings settings, st
     options.counts = counts;
     options.time_of_day = settings.time_of_day;
     options.admit = settings.admit;
+    if (!settings.old_versions) options.oldest_program = std::string(core::version());
+    if (options.protocol == 2) {
+        server_log(settings.old_versions ? std::string(tr("versions: openRTS and the АРМ older than the server are let in"))
+                                         : trf("versions: openRTS and the АРМ from %s on are let in", options.oldest_program.c_str()));
+    }
     options.consoles = true;
     options.dispatcher_password = settings.dispatcher_password;
     options.discord_join = settings.discord_join;

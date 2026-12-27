@@ -835,6 +835,7 @@ std::span<const TextPair> signalling_texts() {
         {"voice: none (calls only)", "голос: нет (только вызовы)"},
         {"no connection to the server (%s)", "нет соединения с сервером (%s)"},
         {"the server speaks only RTS's protocol: the АРМ needs an openRTS server", "сервер говорит только по протоколу RTS: АРМ нужен сервер openRTS"},
+        {"the server takes openRTS %s or newer, this АРМ is %s: update openRTS", "серверу нужна openRTS %s или новее, этот АРМ — %s: обновите openRTS"},
         {"the server is of another version of openRTS: no protocol revision in common", "сервер другой версии openRTS: нет общей ревизии протокола"},
         {"the name is empty or longer than 15 characters", "имя пустое или длиннее 15 знаков"},
         {"the name is taken by a player on the server", "это имя на сервере занято игроком"},

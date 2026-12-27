@@ -75,6 +75,13 @@ struct ServerOptions {
     // rts_server.exe sends the time every 300 s (live capture 2026-11-05).
     double time_period = 300.0;
     bool admit = true;             // new players taken (else 0x4702)
+    // The oldest openRTS let in ("0.80.0"), the game's and the dispatchers'
+    // АРМ's (testers 2026-12-27: players and dispatchers of an older one do
+    // not see what the server does): an older one is refused at its hello
+    // and told which version it takes (v2::Refuse::needs). Empty: any that
+    // speaks a common revision. The server program gives its own version
+    // (--old-versions: empty). By RTS's protocol no version is said: not checked.
+    std::string oldest_program;
     // Dispatcher consoles (0x4500: openRTS's in the game; rts_server_DSP.exe
     // expects replies not read yet). Off: refused with 0x4702. Hidden from
     // 2026-11-09 until the server was done; on since 2026-11-21.
@@ -927,6 +934,10 @@ public:
     void set_udp_positions(bool on);
     [[nodiscard]] bool udp_positions() const noexcept { return options_.udp_positions; }
     [[nodiscard]] bool admits() const noexcept { return options_.admit; }
+    // The oldest openRTS let in (ServerOptions::oldest_program), for those
+    // who log in from now on; empty: any.
+    void set_oldest_program(std::string version) { options_.oldest_program = std::move(version); }
+    [[nodiscard]] const std::string& oldest_program() const noexcept { return options_.oldest_program; }
     // What a console's command line (console_command) runs: the server's
     // console commands; its answer goes back as console_reply.
     void set_console_commands(std::function<std::string(std::string_view line)> run) { console_commands_ = std::move(run); }

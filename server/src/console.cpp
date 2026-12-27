@@ -157,6 +157,7 @@ constexpr const char* help_text =
     "  owner <train> <nick> [off]     make a player one more owner of a train (at its controls with its engineer), or not\n"
     "  kick <nick>                    drop a player\n"
     "  admit on|off                   take new players or not\n"
+    "  oldversions on|off             let in openRTS and the АРМ older than this server or not (those who log in from now on)\n"
     "  fastpos on|off                 openRTS players send their trains' motion 10 times a second, or as RTS every 1.5 s\n"
     "  lean on|off                    the server's sending without what repeats unchanged (on from the start); off: as before 2026-12-25\n"
     "  serverruns on|off              the server runs the trains it gives openRTS players (experimental), or their clients\n"
@@ -287,6 +288,7 @@ constexpr const char* help_text_ru =
     "                                 или снять\n"
     "  kick <nick>                    отключить игрока\n"
     "  admit on|off                   принимать новых игроков или нет\n"
+    "  oldversions on|off             пускать openRTS и АРМ старее сервера или нет (для тех, кто входит с этой минуты)\n"
     "  fastpos on|off                 игроки openRTS шлют движение своих поездов 10 раз в секунду или, как в RTS, раз в 1,5 с\n"
     "  lean on|off                    отправка сервера без повторов неизменного (включена с запуска); off — как до 2026-12-25\n"
     "  serverruns on|off              поезда, которые сервер выдаёт игрокам openRTS, ведёт сервер (экспериментально)\n"
@@ -2397,6 +2399,13 @@ static std::string run_command_unchecked(GameServer& server, ServerRoute& route,
         if (w != "on" && w != "off") return "usage: admit on|off";
         server.set_admit(w == "on");
         return w == "on" ? tr("new players are taken") : tr("no new players");
+    }
+    if (command == "oldversions") {
+        const auto w = lower(arg(1));
+        if (w != "on" && w != "off") return std::string("usage: oldversions on|off (now ") + (server.oldest_program().empty() ? "on" : "off") + ")";
+        server.set_oldest_program(w == "on" ? std::string() : std::string(core::version()));
+        return w == "on" ? std::string(tr("versions: openRTS and the АРМ older than the server are let in"))
+                         : trf("versions: openRTS and the АРМ from %s on are let in", server.oldest_program().c_str());
     }
     if (command == "serverruns") {
         const auto w = arg(1);

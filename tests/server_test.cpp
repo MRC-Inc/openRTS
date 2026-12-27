@@ -2736,6 +2736,28 @@ void protocol_v2() {
                   rec.closed.contains(3),
               "v2: revisions past the server's: refused with the server's range");
     }
+    // An openRTS older than the server asks for: told which it takes, the game and the АРМ alike; its own
+    // version, a newer one and another's program come in. With none asked for the old ones do too.
+    {
+        game.set_oldest_program("0.80.0");
+        const auto ask = [&](const server::ConnectionId c, const std::string& program, const v2::Role role) {
+            game.connected(c, "127.0.0.1:" + std::to_string(c));
+            game.received_message(c, type(MessageType::hello), v2::encode(v2::Hello{.program = program, .nick = "V" + std::to_string(c), .role = role}));
+            const auto got = take_messages(c, MessageType::refuse);
+            return got.empty() ? std::optional<v2::Refuse>{} : v2::decode_refuse(got[0].body);
+        };
+        const auto game_old = ask(71, "openRTS 0.79.0", v2::Role::player);
+        const auto arm_old = ask(72, "openrts-arm", v2::Role::console);
+        check(game_old && game_old->reason == v2::RefuseReason::revision && game_old->needs == "0.80.0" && rec.closed.contains(71) && !user("V71"),
+              "v2: an older openRTS: refused with the version the server takes");
+        check(arm_old && arm_old->needs == "0.80.0" && rec.closed.contains(72), "v2: an older АРМ: refused so too");
+        check(!ask(73, "openRTS 0.80.0", v2::Role::player) && !ask(74, "openRTS 0.81.2", v2::Role::player) && !ask(75, "another", v2::Role::player) &&
+                  user("V73") && user("V74") && user("V75"),
+              "v2: the server's version, a newer one, another program: let in");
+        game.set_oldest_program({});
+        check(!ask(76, "openRTS 0.79.0", v2::Role::player) && user("V76"), "v2: any version let in: the older one too");
+        for (const server::ConnectionId c : {73, 74, 75, 76}) game.closed(c);
+    }
     game.connected(4, "127.0.0.1:4");
     game.received(4, P(Package::login), login(u"Old"));
     check(rec.out[4] == net::Bytes{0x05, 0x47} && rec.closed.contains(4), "v2: an RTS login on a protocol 2 server: 0x4705, closed");

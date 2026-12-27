@@ -228,7 +228,11 @@ std::optional<openrts::net::LoginReply> login_server(openrts::net::RtsConnection
         case 0x4705:
             // A v2 server names the revisions it speaks; RTS's, its protocol
             // 101; a v2 server refuses RTS's login as such.
-            if (login.refusal) {
+            if (login.refusal && !login.refusal->needs.empty()) {
+                std::cerr << trf(" (the server takes openRTS %s or newer, this one is %s)", login.refusal->needs.c_str(),
+                                 std::string(openrts::core::version()).c_str());
+                why = "refused old " + login.refusal->needs;
+            } else if (login.refusal) {
                 std::cerr << trf(" (the server speaks protocol 2 revisions %u to %u)", login.refusal->oldest, login.refusal->newest);
                 why = "refused revision";
             } else if (login.rts_on_v2) {

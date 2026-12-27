@@ -227,7 +227,7 @@ private:
     std::atomic<Drop> drop_ = Drop::none;
     std::uint32_t newest_revision_ = v2::revision;
     std::optional<v2::Bye> bye_;
-    std::string program_ = "openRTS";
+    std::string program_; // empty: "openRTS <its version>"
     std::string server_program_; // the welcome's (server_program())
     // Revision 3: the server's clock (under queue_mutex_), the last world.
     v2::ServerClock clock_;

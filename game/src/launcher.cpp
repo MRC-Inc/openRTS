@@ -1227,6 +1227,9 @@ struct Launcher::State {
             if (net_detail == "nick") return trf("The nick %s is in use on the server: choose another.", net_nick.c_str());
             if (net_detail == "full") return tr("The server takes no new players: all its places are taken, or it lets nobody new in.");
             if (net_detail == "version") return tr("The server speaks another protocol version (RTS's is 101).");
+            if (net_detail.starts_with("old "))
+                return trf("The server takes openRTS %s or newer, this one is %s: update the game.", net_detail.substr(4).c_str(),
+                           std::string(core::version()).c_str());
             if (net_detail == "revision") return tr("The server speaks another revision of openRTS's protocol: the game or the server needs an update.");
             if (net_detail == "rts-on-v2") return tr("The server takes openRTS's protocol 2 alone, not RTS's login.");
             if (net_detail == "console") return tr("The server lets in the dispatcher from another computer only with its dispatcher password, and it has none set.");

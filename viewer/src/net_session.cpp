@@ -279,7 +279,10 @@ NetRejoin::NetRejoin(Ask ask) : state_(std::make_shared<State>()) {
                                    login.refused == net::id(net::Package::bad_version) || login.refused == net::id(net::Package::not_admitted);
                 if (final) {
                     std::lock_guard lock(state->mutex);
-                    state->failure = login.error;
+                    state->failure = login.refusal && !login.refusal->needs.empty()
+                                         ? trf("the server takes openRTS %s or newer, this one is %s", login.refusal->needs.c_str(),
+                                               std::string(core::version()).c_str())
+                                         : login.error;
                     state->failed = true;
                     return;
                 }

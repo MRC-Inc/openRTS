@@ -40,6 +40,7 @@ struct SessionSettings {
     net::OpenrtsWeatherEffects weather_effects;
     double time_of_day = 12.0 * 3600.0;
     bool admit = true;
+    bool old_versions = false;   // openRTS older than this server let in (ServerOptions::oldest_program; --old-versions)
     bool local = false;          // listens on 127.0.0.1 alone (tests: no firewall prompt)
     // The proxies in front of the server whose PROXY headers give the
     // players' own addresses (--proxy-protocol, proxy_protocol.hpp): their

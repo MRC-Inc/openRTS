@@ -2,6 +2,7 @@
 
 #include "server_link.hpp"
 
+#include <openrts/core/core.hpp>
 #include <openrts/net/connection.hpp>
 #include <openrts/net/packages.hpp>
 #include <openrts/net/v2/signalling.hpp>
@@ -38,6 +39,8 @@ std::string refusal_text(const net::LoginResult& result, const std::string& addr
     // A refusal first: the library fills its error text for one too.
     if (result.refusal) {
         using R = net::v2::RefuseReason;
+        if (!result.refusal->needs.empty())
+            return trf("the server takes openRTS %s or newer, this АРМ is %s: update openRTS", result.refusal->needs.c_str(), std::string(core::version()).c_str());
         switch (result.refusal->reason) {
         case R::revision: return tr("the server is of another version of openRTS: no protocol revision in common");
         case R::bad_nick: return tr("the name is empty or longer than 15 characters");
@@ -105,7 +108,7 @@ private:
 } // namespace
 
 ServerLink::ServerLink(ServerAsk ask) : ask_(std::move(ask)), shared_(std::make_shared<Shared>()) {
-    shared_->connection.set_program("openrts-arm");
+    shared_->connection.set_program("openrts-arm " + core::version_text());
     // The thread keeps the connection alive until its login ends, whatever happens to the window meanwhile.
     std::thread([shared = shared_, ask = ask_] {
         const auto result = shared->connection.connect(ask.address, net::from_utf8(ask.nick), 10000, true, net::from_utf8(ask.password), net::Protocol::v2);

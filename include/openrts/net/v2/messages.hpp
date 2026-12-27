@@ -122,7 +122,7 @@ enum class Role : std::uint8_t { player = 0, console = 1 };
 struct Hello {
     std::uint32_t oldest = oldest_revision;
     std::uint32_t newest = revision;
-    std::string program; // "openRTS 0.72.0": for the journal
+    std::string program; // "openRTS 0.72.0": for the journal and the server's check (older_program)
     std::string nick;    // UTF-8, 1 to 15 characters
     Role role = Role::player;
     std::string password; // a dispatcher console from another computer
@@ -163,7 +163,16 @@ struct Refuse {
     RefuseReason reason = RefuseReason::other;
     std::string text; // the server's words for its journal
     std::uint32_t oldest = 0, newest = 0; // the server's revisions
+    // The openRTS version the server asks for ("0.80.0"), with the reason
+    // `revision`: the program is older, whatever revisions it speaks. An
+    // openRTS that does not know the field says "another version" (2026-12-27).
+    std::string needs;
 };
+
+// Whether a hello's program is an openRTS older than `version` ("0.80.0"): by the number in its name
+// ("openRTS 0.79.0 (nightly f1a6b90)", "openrts-arm 0.79.0"). An openRTS that names none is taken
+// for 0.79.0, the last whose АРМ did not. Another's program is never older.
+[[nodiscard]] bool older_program(std::string_view program, std::string_view version);
 
 enum class ByeReason : std::uint32_t {
     other = 0,

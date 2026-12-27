@@ -329,6 +329,7 @@ struct StartForm {
     char time[16] = "12:00";
     int port = 800;
     bool admit = true;
+    bool old_versions = false;    // SessionSettings::old_versions (--old-versions)
     char password[64]{}; // the dispatcher's, for a console from another computer
     int places = 16;      // ServerOptions::max_players, 0 no limit
     bool weather_dynamic = false; // openRTS's dynamic weather from the start
@@ -390,6 +391,7 @@ struct StartForm {
                 else if (key == "time") std::snprintf(time, sizeof time, "%s", value.c_str());
                 else if (key == "port") port = std::clamp(std::stoi(value), 0, 65535);
                 else if (key == "admit") admit = value == "1";
+                else if (key == "old_versions") old_versions = value == "1";
                 else if (key == "dispatcher_password") std::snprintf(password, sizeof password, "%s", value.c_str());
                 else if (key == "discord_join") discord = value == "1";
                 else if (key == "places") places = std::clamp(std::stoi(value), 0, 999);
@@ -424,6 +426,7 @@ struct StartForm {
         std::ofstream out(file);
         out << "root=" << root << "\nroute=" << (route >= 0 ? routes[static_cast<std::size_t>(route)] : std::string()) << "\nseason=" << season
             << "\nweather=" << weather << "\ntime=" << time << "\nport=" << port << "\nadmit=" << (admit ? 1 : 0)
+            << "\nold_versions=" << (old_versions ? 1 : 0)
             << "\ndispatcher_password=" << password << "\nplaces=" << places << "\ndiscord_join=" << (discord ? 1 : 0) << "\npublic_address=" << address
             << "\nweather_dynamic=" << (weather_dynamic ? 1 : 0) << "\nfast_positions=" << (fast_positions ? 1 : 0) 
             << "\nphysical_air=" << (physical_air ? 1 : 0) << "\nderailment=" << (derailment ? 1 : 0) << "\nrelease_delay=" << (release_delay ? 1 : 0) << "\nsignalling_route=" << (signalling_route ? 1 : 0)
@@ -3723,6 +3726,14 @@ bool draw_form(StartForm& form) {
     ImGui::TextWrapped("%s", form.protocol2
                                  ? tr("Players need openRTS 0.72.0 or newer: pings, train structures checked, one driver's packages per train. Older openRTS cannot connect.")
                                  : tr("RTS's protocol: older openRTS connects too; protocol 2's pings and checks are off."));
+    // As --old-versions; by RTS's protocol nobody's version is known.
+    ImGui::BeginDisabled(!form.protocol2);
+    ui::wrapped_checkbox(tr("Let in older versions"), &form.old_versions);
+    ImGui::EndDisabled();
+    if (form.protocol2) {
+        ImGui::TextWrapped("%s", form.old_versions ? tr("The game and the АРМ of any version that can connect.")
+                                                   : trf("The game and the АРМ from %s on; an older one is asked to update.", std::string(core::version()).c_str()).c_str());
+    }
     ImGui::Checkbox(tr("Fast train positions (10 times a second)"), &form.fast_positions);
     ImGui::TextDisabled("%s", form.fast_positions ? tr("The others' trains are seen 0.2 s behind (off: 1.75 s).")
                                                   : tr("As in RTS: the others' trains are seen 1.75 s behind."));
@@ -3873,6 +3884,7 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
         std::snprintf(form.time, sizeof form.time, "%s", clock_text(settings.time_of_day).substr(0, 5).c_str());
         form.port = settings.port;
         form.admit = settings.admit;
+        form.old_versions = settings.old_versions;
         std::snprintf(form.password, sizeof form.password, "%s", settings.dispatcher_password.c_str());
         form.discord = settings.discord_join;
         form.fast_positions = settings.fast_positions;
@@ -3909,6 +3921,7 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
         if (!settings.mods_watch) form.mods_watch = false;
         if (!settings.derailment) form.derailment = false; // --no-derail
         if (!settings.release_delay) form.release_delay = false; // --no-release-delay
+        if (settings.old_versions) form.old_versions = true;     // --old-versions
         if (settings.native_modules) form.native_modules = true;
         if (!settings.mods.empty()) {
             std::string ids;
@@ -4031,6 +4044,7 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
                 chosen.time_of_day = parse_time_of_day(form.time).value_or(12.0 * 3600.0);
                 chosen.port = static_cast<std::uint16_t>(form.port);
                 chosen.admit = form.admit;
+                chosen.old_versions = form.old_versions;
                 chosen.dispatcher_password = form.password;
                 chosen.discord_join = form.discord;
                 chosen.fast_positions = form.fast_positions;

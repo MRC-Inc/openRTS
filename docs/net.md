@@ -141,6 +141,7 @@ without it the camera follows the train from above.
   | `playing` | the window opens |
   | `unreachable` | no connection |
   | `refused nick` / `full` / `version` / `console` / `password` / `<code>` | the server refused the login (`0x4701` / `0x4702` / `0x4705` / `0x4702` to a dispatcher's console from another computer / `0x4707` a wrong dispatcher password / another) |
+  | `refused old <version>` | the server lets in openRTS from that version on, this one is older ("Which versions are let in" below) |
   | `closed`, `no-world`, `timeout` | the server closed, would not send the world (`0x4703`), no train in 30 minutes |
   | `no-route <route>` | the server's route is not installed |
 
@@ -1293,7 +1294,7 @@ skipped, so a newer peer's additions do not break an older one.
 |---|---|---|
 | 1 | hello (client, first) | 1 oldest revision, 2 newest, 3 program, 4 nick, 5 role (0 player, 1 console), 6 password, 7 features |
 | 2 | welcome | 1 revision, 2 program, 3 user, 4 route, 5 description, 6 season, 7 weather, 8 counts (packed), 9 largest frame, 10 the server's silence limit (ms; revision 4) |
-| 3 | refuse | 1 reason, 2 text, 3 the server's oldest revision, 4 newest |
+| 3 | refuse | 1 reason, 2 text, 3 the server's oldest revision, 4 newest, 5 the openRTS version the server asks for |
 | 4 | bye (either way) | 1 reason, 2 text |
 | 5 | ping (either way, every 2 s) | 1 sequence, 2 sent (µs, the sender's steady clock) |
 | 6 | pong | 1 sequence, 2 sent, 3 answered (µs, the answerer's steady clock) |
@@ -1350,6 +1351,21 @@ other, revision, not a hello, bad nick, nick busy, not admitted, full, wrong
 password, consoles off, not a dispatcher, broken. Goodbyes: other, kicked,
 flooding, the server stops, taken over (the nick logged in elsewhere),
 timed out, broken.
+
+**Which versions are let in** (2026-12-27, testers: players and dispatchers
+of an older openRTS did not see what the server did, and each such case was
+taken for a fault). A server lets in openRTS from its own version on, the
+game and the dispatchers' АРМ alike: the hello's program says the version
+("openRTS 0.80.0", "openrts-arm 0.80.0"; an АРМ up to v0.79.0 said none and
+is taken for 0.79.0). An older one gets `refuse` with the reason "revision" and field
+5, the version asked for; the start menu, `openrts.log`, a game that logs in
+again and the АРМ say which version the server takes and which this one is.
+An openRTS of before 2026-12-27 does not know the field and says that the
+server speaks another revision and that the game or the server needs an
+update. The numbers alone are compared: a nightly build is of its last
+version. A newer openRTS is let in while a revision is common; another's
+program is not checked. `--old-versions` (`server.md`) lets in all. By RTS's
+protocol the login says no version: nothing is checked there.
 
 **RTS's packages in envelopes.** Every package not yet ported goes as
 `legacy` (its id and body as before), both ways, so the whole game plays
@@ -1945,7 +1961,8 @@ Headless players over the real protocol and sockets
   packages' bytes, one without a train refused), the welcome's silence
   limit and an older welcome without it.
 - `openrts.server` (protocol 2): the hello welcomed, refused when it is not
-  first, with no common revision, an RTS login on a v2 server; structures
+  first, with no common revision, from an openRTS or an АРМ older than the
+  server asks for (told the version), an RTS login on a v2 server; structures
   with the world, lasting car numbers, train_gone, a new number after a
   removal, asked again; another's `train_pos` dropped and counted; pings,
   the round trip, the digest, the silent closed, the kick's goodbye; over

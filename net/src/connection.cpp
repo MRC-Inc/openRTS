@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstring>
 
+#include <openrts/core/core.hpp>
 #include <openrts/net/datagram.hpp>
 #include <openrts/net/packages.hpp>
 #include <openrts/net/play.hpp>
@@ -294,7 +295,7 @@ LoginResult RtsConnection::connect(const std::string& address, const std::u16str
             }
             result.protocol = 2;
             const v2::Hello hello{.newest = newest_revision_,
-                                  .program = program_,
+                                  .program = program_.empty() ? "openRTS " + core::version_text() : program_,
                                   .nick = to_utf8(nick),
                                   .role = console ? v2::Role::console : v2::Role::player,
                                   .password = to_utf8(password)};

@@ -54,7 +54,7 @@ void on_signal(int) { stop_requested = true; }
 constexpr const char* usage =
     "usage: openrts-server [--route <folder>] [--root <RTS installation>] [--port 800]\n"
     "                      [--season spring|summer|autumn|winter] [--weather clear|snow|rain|storm] [--time HH:MM]\n"
-    "                      [--no-admit] [--data <folder>] [--dispatcher-password <text>]\n"
+    "                      [--no-admit] [--old-versions] [--data <folder>] [--dispatcher-password <text>]\n"
     "                      [--discord-join] [--public-address <host:port>] [--max-players <n>] [--autosave <minutes>]\n"
     "                      [--no-fast-positions] [--udp-positions] [--server-runs-trains] [--physical-air] [--no-derail] [--no-release-delay] [--tick-threads <n>|auto] [--no-voice] [--record-voice] [--run <seconds>] [--command \"<line>\"]... [--no-window]\n"
     "                      [--protocol 1|2] [--mod <id>]... [--no-mod-watch] [--mods-folder <folder>]\n"
@@ -66,6 +66,7 @@ constexpr const char* usage =
     "  --data      where the server keeps its files (openRTS's user data folder by default)\n"
     "  --dispatcher-password  the dispatcher's console from another computer logs in with it\n"
     "              (none: only from this one)\n"
+    "  --old-versions  openRTS and the dispatchers' АРМ older than this server are let in too (else refused, told the version)\n"
     "  --discord-join  openRTS players may be joined from their Discord profiles (\"Join\"),\n"
     "              at --public-address (else the address each one connected to)\n"
     "  --max-players  places: a new player beyond so many is refused (0, as by default: no limit)\n"
@@ -219,6 +220,7 @@ int main(int argc, char** argv) {
     std::uint8_t season = 1, weather = 0;
     double time_of_day = 12.0 * 3600.0;
     bool admit = true;
+    bool old_versions = false; // --old-versions
     fs::path data;
     std::string dispatcher_password;
     bool root_given = false, port_given = false, password_given = false;
@@ -354,6 +356,8 @@ int main(int argc, char** argv) {
             time_of_day = *t;
         } else if (a == "--no-admit") {
             admit = false;
+        } else if (a == "--old-versions") {
+            old_versions = true;
         } else if (a == "--run" && has_value) {
             run_for = std::stod(args[++i]);
         } else if (a == "--command" && has_value) {
@@ -391,7 +395,7 @@ int main(int argc, char** argv) {
         }
     }
     server::SessionSettings settings{.root = root, .route = route_name, .data = data, .port = port, .season = season,
-                                     .weather = weather, .time_of_day = time_of_day, .admit = admit,
+                                     .weather = weather, .time_of_day = time_of_day, .admit = admit, .old_versions = old_versions,
                                      .dispatcher_password = dispatcher_password, .discord_join = discord_join,
                                      .public_address = public_address, .max_players = max_players,
                                      .fast_positions = fast_positions, .udp_positions = udp_positions, .server_runs_trains = server_runs_trains, .physical_air = physical_air, .derailment = derailment, .release_delay = release_delay, .tick_threads = tick_threads,

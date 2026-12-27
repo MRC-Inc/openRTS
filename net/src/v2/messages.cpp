@@ -1,7 +1,10 @@
 #include <openrts/net/v2/messages.hpp>
 
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <cstring>
+#include <optional>
 
 namespace openrts::net::v2 {
 
@@ -153,6 +156,7 @@ Bytes encode(const Refuse& m) {
     w.text_if(2, m.text);
     w.uint_if(3, m.oldest);
     w.uint_if(4, m.newest);
+    w.text_if(5, m.needs);
     return w.take();
 }
 
@@ -165,10 +169,48 @@ std::optional<Refuse> decode_refuse(const ByteView body) {
         case 2: m.text = r.text(); break;
         case 3: m.oldest = static_cast<std::uint32_t>(r.uint()); break;
         case 4: m.newest = static_cast<std::uint32_t>(r.uint()); break;
+        case 5: m.needs = r.text(); break;
         default: break;
         }
     }
     return done(r, std::move(m));
+}
+
+namespace {
+
+// The first "1.2" or "1.2.3" of a text.
+std::optional<std::array<int, 3>> version_in(const std::string_view text) {
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] < '0' || text[i] > '9' || (i > 0 && text[i - 1] != ' ' && text[i - 1] != 'v')) continue;
+        std::array<int, 3> version{};
+        const char* at = text.data() + i;
+        const char* const end = text.data() + text.size();
+        int read = 0;
+        while (read < 3) {
+            const auto [next, failure] = std::from_chars(at, end, version[static_cast<std::size_t>(read)]);
+            if (failure != std::errc{}) break;
+            ++read;
+            at = next;
+            if (at == end || *at != '.') break;
+            ++at;
+        }
+        if (read >= 2) return version;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+bool older_program(const std::string_view program, const std::string_view version) {
+    constexpr std::string_view ours = "openrts";
+    if (program.size() < ours.size()) return false;
+    for (std::size_t i = 0; i < ours.size(); ++i) {
+        const char c = program[i] >= 'A' && program[i] <= 'Z' ? static_cast<char>(program[i] - 'A' + 'a') : program[i];
+        if (c != ours[i]) return false;
+    }
+    const auto asked = version_in(version);
+    if (!asked) return false;
+    return version_in(program).value_or(std::array{0, 79, 0}) < *asked;
 }
 
 // Bye: 1 reason, 2 text.

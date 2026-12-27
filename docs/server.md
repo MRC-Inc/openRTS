@@ -35,6 +35,7 @@ openrts-server --route Kuban_RTS --root D:\Games\MDDRTS --port 800 --season summ
 | `--season`, `--weather` | `spring`..`winter` or 0..3; `clear`, `snow`, `rain` or 0..2, `storm` or 3: openRTS's thunderstorm (rain to RTS players, docs/weather.md) |
 | `--time HH:MM` | the time of day at the start (12:00) |
 | `--no-admit` | take no new players |
+| `--old-versions` | openRTS and the dispatchers' АРМ older than this server are let in too; without it they are refused and told which version to have (2026-12-27; `net.md`, "Which versions are let in") |
 | `--max-players <n>` | places: a new player beyond so many connected is refused (`0x4702`, as with `--no-admit`); one coming back under his nick and the dispatcher's consoles are not counted against it; 0 (the default): no limit |
 | `--autosave <minutes>` | every train on the track saved as the placement `autosave` so often and at the stop (2 by default, 0 never); at the start the last run's kept as `autosave-previous` (Placements) |
 | `--discord-join`, `--public-address <host:port>` | openRTS players' Discord profiles get "Join" with that address (none given: the one each player connected to); net.md, "Joining from Discord" |
@@ -220,7 +221,8 @@ wgpu-native, which tells the refusal by the frame's status;
   его файлы" (on; off as `--no-mod-watch`), "Сход с рельсов" (on; off as
   `--no-derail`, 2026-12-20: no train the server runs comes off the rails;
   the line under it says what each choice does), "Отмена маршрута перед
-  поездом — с выдержкой времени" (on; off as `--no-release-delay`), and
+  поездом — с выдержкой времени" (on; off as `--no-release-delay`),
+  "Пускать старые версии" (off; on as `--old-versions`), and
   the server's folder. The arguments fill it in. Started without `--route`, it
   is as it was last started (`server_window.ini` in the server's folder,
   the password too), but for the folder, port and password the command
@@ -410,6 +412,7 @@ and stopped from its menu ("Traffic").
 | `ticks [reset]` | how long the steps of the trains the server runs took since the start or the last `reset`: the steps (each 0.05 s of the game), the trains in the last one, the threads, a step's mean and longest time in ms and of the mean its parts (the DLLs': what they are told and the exchanges with their hosts; the world's step: meetings, traffic, physics, switches), and the late ticks (a step more than 150 ms after the one before). `OPENRTS_SERVER_TICK_TRACE=<seconds>` in the environment writes the same into the journal so often and counts anew each time (`ticks` then shows what came since the last line) |
 | `junction <id> <branch>` under a train | refused (2026-12-21): "junction N is under train …: a switch is not thrown under a train". The server checks every placed train over the junction, not only the track's occupancy, which missed trains nobody drives (standing cars, nobody's, ones the server runs) and let a dispatcher throw a switch under them; a player's hand throw is refused the same way, with a line in the journal |
 | `kick <nick>`, `admit on\|off`, `quit` | |
+| `oldversions on\|off` | openRTS and the АРМ older than this server let in, or not (those who log in from now on; as `--old-versions`) |
 
 ## The dispatcher's console (in the game)
 
