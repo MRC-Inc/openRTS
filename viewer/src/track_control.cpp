@@ -735,17 +735,11 @@ void TrackControl::net_spawn_options() {
 void TrackControl::spawn_options() {
     const char* categories[] = {tr("by its cars"), tr("passenger"), tr("freight"), tr("other")};
     ImGui::SetNextItemWidth(150.0f);
+    // For the speed posts (docs/paths.md).
     ImGui::Combo(tr("Train type##spawn"), &spawn_category_, categories, 4);
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", tr(spawn_category_ == 0 ? "(for the speed posts: passenger with passenger cars or a multiple unit, else freight)"
-                                                      : "(for the speed posts, as the dispatcher's train form)"));
     const char* states[] = {tr("running"), tr("on, standing"), tr("cold")};
     ImGui::SetNextItemWidth(150.0f);
     ImGui::Combo(tr("State##spawn"), &spawn_state_, states, 3);
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", tr(spawn_state_ == 2   ? "(everything off: no air in the pipe, reservoirs and main reservoirs, pantographs down)"
-                                 : spawn_state_ == 1 ? "(standing ready: its DLLs start on, the air charged)"
-                                                     : "(ready to go, as before)"));
     new_train_chocks(spawn_chocks_);
 }
 
@@ -2297,7 +2291,7 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
         ImGui::BeginDisabled(!placement_.fits);
         if (ImGui::Button(tr("Put it here (Enter)"))) finish_placement(trains);
         ImGui::EndDisabled();
-        ImGui::SameLine();
+        ui::same_line_for(tr("Turn around (Space)"));
         if (ImGui::Button(tr("Turn around (Space)"))) turn_placement(trains);
         if (ImGui::Button(tr("<< 10 m"))) slide_placement(trains, -10.0);
         ImGui::SameLine();
@@ -2317,8 +2311,8 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
         if (network_actions_.place_consist) net_spawn_options();
         else spawn_options();
         new_train_cargo(placement_.own_cargo, placement_.layout.own_cargoes);
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled(tr("Drag a car along the track; click another\ntrack to move it there. Arrows nudge it\n(1 m, Shift 10 m); > is the way it faces."));
+        ImGui::PushTextWrapPos(ui::wrap_pos_here());
+        ImGui::TextDisabled("%s", tr("Drag a car along the track; click another track to move it there. Arrows nudge it (1 m, Shift 10 m); > is the way it faces."));
         ImGui::PopTextWrapPos();
     }
     ImGui::TextUnformatted(tr("Trains"));
