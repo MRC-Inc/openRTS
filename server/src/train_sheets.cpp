@@ -89,8 +89,14 @@ std::string car_number(const std::string_view file, const std::string_view name)
 }
 
 bool dangerous_cargo(const std::string_view cargo) {
-    for (const std::string_view one : {"diesel", "gasoline", "alcohol", "gas", "oil", "mazut"})
-        if (cargo == one) return true;
+    // openRTS's own kinds are written as their file has them: KEROSENE.
+    const auto same = [&](const std::string_view one) {
+        return cargo.size() == one.size() && std::equal(cargo.begin(), cargo.end(), one.begin(), [](const char a, const char b) {
+                   return (a >= 'A' && a <= 'Z' ? static_cast<char>(a + 32) : a) == b;
+               });
+    };
+    for (const std::string_view one : {"diesel", "gasoline", "alcohol", "gas", "oil", "mazut", "kerosene", "methanol", "ammonia"})
+        if (same(one)) return true;
     return false;
 }
 

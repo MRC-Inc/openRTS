@@ -2417,7 +2417,7 @@ decide; nothing is drawn before his photos of ДУ-61 and ДУ-50 come.
       destination is the place its cargo is worked at (`cargo.md`,
       «Destinations»), and the note says for what and on which tracks. A
       cargo is dangerous by itself only where its name leaves no doubt
-      (oil, its products, gas, spirit).
+      (oil, its products, gas, spirit, methanol, ammonia).
     - What the game does not know a ДСП or a ДНЦ writes: the cars are
       marked by clicks (Ctrl and Shift as in any list), a column is chosen,
       the words are typed (a station also from the list) and «Записать»

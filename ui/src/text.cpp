@@ -1806,6 +1806,7 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         // The car menu (RTS Num3).
         // Cargo and pickups (cargo_view.hpp).
         {"Loading finished: the car is full", "Погрузка окончена: вагон полон"},
+        {"Unloading finished: the car is empty", "Разгрузка окончена: вагон пуст"},
         {"The pickup is out of cargo", "У пункта погрузки кончился груз"},
         {"Too fast for the pickup: stop the car under it", "Слишком быстро для погрузки: остановите вагон под пунктом"},
         {"This car does not take this cargo", "Этот вагон не берёт такой груз"},

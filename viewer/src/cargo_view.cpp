@@ -424,7 +424,11 @@ void CargoView::scan(const std::vector<renderer::StreamedInstance>& visible, con
 void CargoView::say_state(Place& place, TrainView& trains) {
     const auto state = place.pickup->state();
     if (state == place.said_state) return;
-    if (state == simulation::PickupState::done) trains.say(tr("Loading finished: the car is full"));
+    // Done: every car at it full, at a trestle emptied; a rack's draining over
+    // makes it ready again (Pickup::step).
+    const bool drained = place.said_state == simulation::PickupState::unloading && state == simulation::PickupState::ready && !place.pickup->unloads();
+    if (drained || (state == simulation::PickupState::done && place.pickup->unloads())) trains.say(tr("Unloading finished: the car is empty"));
+    else if (state == simulation::PickupState::done) trains.say(tr("Loading finished: the car is full"));
     if (state == simulation::PickupState::empty) trains.say(tr("The pickup is out of cargo"));
     place.said_state = state;
 }

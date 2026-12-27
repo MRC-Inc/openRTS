@@ -330,10 +330,15 @@ to its places on the track.
   `TRAINS/TRAINSET/DEFAULT/openRTSCargo.dat` (its pack
   `PACKS/openrts-cargo.zip`; a mod may hold another): `Cargo ( ID ( ASH )
   Name ( "Ash" ) RussianName ( "Зола" ) Density ( 1000 ) Pile ( 0.3 )
-  LoadingType ( PILE ) Texture ( oRTSCargo_ash ) )`. Thirteen come with
-  openRTS: ash, clay, gypsum, shale, glass shards, wood chips, salt,
-  ore-bearing rock, coke, slag, cast iron, sinter, oilcake (the testers'
-  densities).
+  LoadingType ( PILE ) Texture ( oRTSCargo_ash ) )`. Twenty-three come with
+  openRTS (the testers' densities): thirteen poured, ash, clay, gypsum,
+  shale, glass shards, wood chips, salt, ore-bearing rock, coke, slag, cast
+  iron, sinter, oilcake; nine liquids (LIQUID, since 2026-12-27), `KEROSENE`,
+  `BITUMEN`, `LIQUIDNITROGEN`, `METHANOL`, `RESIN`, `VEGETABLEOIL`, `SYRUP`,
+  `MILK`, `WINE`; and a gas (GAS), `AMMONIA`. The liquid racks (5, 7, 16) fill
+  tank cars with a LIQUID or a GAS and drain them. A kind's number is its
+  place in the file and goes into saves and over the network: new ones are
+  added at its end, and the server and the players have the same file.
   A pickup and a CargoTable name such a kind by its ID, any case, as
   RTS's own (`CargoType ( ASH )`, `Item ( PILE ASH ASH -1 50000 )`); its
   number (from 1000) is openRTS's alone, no file uses it. A car takes it
@@ -343,7 +348,7 @@ to its places on the track.
 - A bulk cargo's texture: `GLOBAL/TEXTURES/<texture>1.ace`, else without
   the number, else `.png` / `.dds`; RTS's are `RTSCargo_coal1.ace` and
   the like. Without one a bulk cargo is drawn with RTS's gravel.
-  openRTS's thirteen have theirs in the same pack (by razvalik, 512 x
+  openRTS's thirteen poured ones have theirs in the same pack (by razvalik, 512 x
   512, `packs/cargo/CREDITS.txt`); one of the same name in the
   installation or a mod replaces it.
 - Cargo objects: `TRAINS/OBJECTS/RTSObjects.dat`, then the route's (one

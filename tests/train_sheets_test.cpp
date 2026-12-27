@@ -77,6 +77,9 @@ void test_names() {
     check(server::car_number("g-123456789", "2024-12-31 1234567").empty(), "nine digits, a date, seven: none");
     check(server::dangerous_cargo("oil") && server::dangerous_cargo("gasoline") && !server::dangerous_cargo("coal") && !server::dangerous_cargo("chemical"),
           "oil products are dangerous for certain; what chemicals may be is not said");
+    check(server::dangerous_cargo("KEROSENE") && server::dangerous_cargo("METHANOL") && server::dangerous_cargo("AMMONIA") && !server::dangerous_cargo("MILK")
+              && !server::dangerous_cargo("ASH"),
+          "openRTS's own kinds, as their file writes them");
 }
 
 void test_cars() {
