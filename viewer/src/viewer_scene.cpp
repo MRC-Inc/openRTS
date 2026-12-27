@@ -1925,10 +1925,12 @@ public:
                        looped.frame_count > 0) {
                 // The Animate flag: its animation looped by the game's clock
                 // (stopped with it), at its frame rate. The crossings' lights
-                // stood dark (testers 2026-12-03).
-                const double rate = static_cast<double>((std::max)(looped.frame_rate, 1u));
-                const auto at = static_cast<float>(std::fmod(last_clock_.time_of_day_exact * rate, static_cast<double>(looped.frame_count)));
-                renderer.set_moving(true);
+                // stood dark (testers 2026-12-03). One of a single frame
+                // stands at it: Pavlovsk's gates (a Static rm_vorota2_2.s)
+                // swung by themselves in front of a standing train (testers
+                // 2026-12-27).
+                const float at = renderer::rts::looped_frame(looped.frame_count, looped.frame_rate, last_clock_.time_of_day_exact);
+                renderer.set_moving(looped.frame_count > 1);
                 renderer.submit(*model, instance.transform, at);
                 renderer.set_moving(false);
             } else {
