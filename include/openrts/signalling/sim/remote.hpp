@@ -65,6 +65,10 @@ public:
     // server's last answer (destinations(): of which train, it says).
     void ask_destinations(const DestinationAsk& ask);
     [[nodiscard]] const std::optional<DestinationOffer>& destinations() const;
+    // A train's cars or locomotives asked for its card, or something written for them
+    // (signalling/train_papers.hpp); the server's answers since the last call.
+    void ask_papers(const PapersAsk& ask);
+    [[nodiscard]] std::vector<TrainPapers> take_papers();
 
     // A seat asked for; the answer comes later: session() is then the new
     // seat's, or seat_refusal() says why not.

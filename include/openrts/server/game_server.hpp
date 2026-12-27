@@ -649,6 +649,9 @@ public:
     // cars his trains ran.
     [[nodiscard]] const IndustryStats& industry() const noexcept;
     [[nodiscard]] IndustryStats& industry() noexcept;
+    // The loads the server keeps for each car of a train, front to rear, a
+    // cargo a load (the last its driver's openRTS told); empty: none known.
+    [[nodiscard]] std::vector<std::vector<IndustryStats::Load>> car_loads(std::uint32_t train) const;
     // A cargo of the statistics as the players see it: a kind's name
     // (openRTS's own in Russian), a cargo object's id as it is.
     [[nodiscard]] std::string cargo_name(const std::string& cargo) const;

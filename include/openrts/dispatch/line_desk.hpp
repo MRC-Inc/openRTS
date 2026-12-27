@@ -19,6 +19,7 @@
 
 #include <array>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -103,6 +104,10 @@ public:
     //   graph.card:<number>                            a train's thread clicked: its card's window
     //   graph.page:<schedule, warnings, locomotive, destinations, consist or cargo>
     //                                                  a button of that card: the part in its own window
+    //   graph.paper.mark:<from>-<to>                   that card's cars by their numbers in the натурный лист
+    //   graph.paper.<destination, consignee, oversize, dangerous, note or cargo>:<words>   written for those marked
+    //   graph.paper.ends:<from>|<to>                   the train's stations of formation and destination
+    //   graph.paper.depot:<words>                      its locomotives' home depot
     // and of the possessions (a place is a station's name or a stretch's; its tracks by commas):
     //   graph.window.put:<HH:MM>|<HH:MM>|<place>|<tracks>|<words>   a possession put
     //   graph.window.ask:<HH:MM>|<place>|<track>       its form, that point clicked
@@ -130,6 +135,15 @@ private:
     void draw_sheet(const Fonts& fonts);
     void open_page(SheetPage page);
     void draw_sheet_page(SheetPage page);
+    // train_papers.cpp: the windows of its cars and locomotives.
+    [[nodiscard]] const signalling::TrainPapers* told_of(const TrainSheet& sheet, signalling::TrainPapers::Part part);
+    void ask(signalling::PapersAsk what);
+    void draw_consist(const TrainSheet& sheet);
+    void draw_destinations(const TrainSheet& sheet, ImVec2 room);
+    void draw_cargo(const TrainSheet& sheet, ImVec2 room);
+    void draw_locomotives(const TrainSheet& sheet, ImVec2 room);
+    void draw_refusal();
+    bool perform_papers(const std::string& action);
     [[nodiscard]] std::string mark_card(const signalling::GraphMark& mark) const;
     [[nodiscard]] std::string mark_who(const signalling::GraphMark& mark) const;
     [[nodiscard]] bool may_take(const signalling::GraphMark& mark) const;
@@ -161,6 +175,8 @@ private:
         std::string train; // its number
         signalling::GraphEvent::Kind event = signalling::GraphEvent::Kind::arrived;
     };
+    void draw_mini(Context& context, bool graph_shown);
+    void take(const Context& context); // what was clicked on the graph and the mini-diagram
     [[nodiscard]] double session_start() const; // the graph's minutes at tick 0
     [[nodiscard]] signalling::Tick tick_of(double minutes) const;
     [[nodiscard]] std::vector<Place> places_for(signalling::GraphMark::Kind kind) const;
@@ -187,6 +203,7 @@ private:
     Client& client_;
     GraphView view_;
     GraphMini mini_;
+    ImVec2 graph_size_{0.0f, 0.0f}; // of the graph's window a frame ago, until the mini-diagram has its place
     bool follow_ = true; // the time shown runs with «сейчас»
     bool planned_ = false; // the session has a timetable: «План» and «Прогноз» were switched on for it once
     std::vector<std::string> alarm_words_; // the forecast alarms drawn, each in full
@@ -202,7 +219,27 @@ private:
     std::string sheet_;
     ImVec2 sheet_from_{60.0f, 60.0f}, sheet_to_{940.0f, 340.0f}; // the card's corners: its parts' windows first open beside it
     std::array<std::string, static_cast<std::size_t>(SheetPage::count)> pages_; // the train each part is open for; empty: closed
+    std::array<ImVec2, static_cast<std::size_t>(SheetPage::count)> page_sizes_{}; // their windows' a frame ago
     std::optional<SheetPage> raise_page_; // just asked for: to the front
+    // The натурный лист's own: the cars marked, what is being written for them and for the train.
+    struct Papers {
+        std::uint64_t train = 0;
+        std::set<std::uint64_t> marked; // by PaperCar::id
+        std::size_t anchor = 0;         // the row clicked last: Shift marks from it
+        signalling::CarField field = signalling::CarField::destination;
+        std::array<char, 241> text{}; // car_text_limit characters of four bytes
+        std::array<char, 241> from{}, to{};
+        bool ends_changed = false; // typed and not yet written
+    };
+    Papers papers_;
+    bool fit_consist_ = false;    // its window takes its cars' size once they have come
+    ImVec2 fitted_{-9.0f, -9.0f}; // the size it took so
+    struct LocoPapers {
+        std::uint64_t train = 0, chosen = 0, depot_of = 0;
+        std::array<char, 241> depot{};
+        std::string depot_known; // the server's when `depot` was last filled in
+    };
+    LocoPapers loco_papers_;
 };
 
 class SelectorDesk {

@@ -433,12 +433,10 @@ void test_desk_hand() {
     check(hands(dsp) == 1 && hands(far) == 1, "the station's own does, every console has its ring: " + std::to_string(hands(dsp)) + " " + std::to_string(hands(far)));
     const auto sheet = train_sheet(far.client, "2501");
     check(sheet.by_hand.find("ДСП станции Берёзово") != std::string::npos, "the train's card says who put it: " + sheet.by_hand);
+    check(sheet.operation == "П", "its operation shortened: " + sheet.operation);
     bool noted = false;
     for (const auto& row : sheet.schedule) noted = noted || row.back().find("вручную") != std::string::npos;
     check(noted, "and so does its schedule's note");
-    bool by_hand = false;
-    for (const auto& word : sheet.sources) by_hand = by_hand || word == "вручную";
-    check(sheet.sources.size() == sheet.schedule.size() && by_hand, "and the source of the station's times");
     // The card: a button for each part, which opens in a window of its own, nothing in it scrolled.
     const auto window = [](const std::string& id) -> const ImGuiWindow* {
         for (const auto* w : ImGui::GetCurrentContext()->Windows)
@@ -447,6 +445,8 @@ void test_desk_hand() {
     };
     far.desk.perform("graph.card:2501");
     far.draw(8); // its size settles
+    panels().mini = false; // its window would lie over the card's
+    far.draw(2);
     const auto* card = window("###train_sheet");
     check(card != nullptr && !card->ScrollbarX && !card->ScrollbarY, "the train's card is seen whole");
     if (card) {
@@ -478,6 +478,20 @@ void test_desk_hand() {
         far.draw(2);
         check(window("##legend") != nullptr, "and it is there again when it is asked for");
     }
+    // The mini-diagram: a window of its own, closed by its cross.
+    panels() = {};
+    far.draw(3);
+    const auto* mini = window("###graph_mini");
+    check(mini != nullptr && mini->Name != nullptr && !mini->DockNode, "the mini-diagram is a window of its own");
+    if (mini) {
+        far.click({mini->Pos.x + mini->Size.x - ImGui::GetStyle().FramePadding.x - ImGui::GetFontSize() * 0.5f, mini->Pos.y + ImGui::GetFrameHeight() * 0.5f});
+        far.draw(2);
+        check(!panels().mini && window("###graph_mini") == nullptr, "its cross closes it");
+        panels().mini = true;
+        far.draw(2);
+        check(window("###graph_mini") != nullptr, "and it is there again when it is asked for");
+        panels().mini = false;
+    }
     // Put again: the same mark, the last stands.
     dsp.desk.perform("graph.hand.put:" + clock(4) + "|Берёзово|3|2501|arrived");
     dsp.draw(2);
@@ -492,6 +506,104 @@ void test_desk_hand() {
     check(form, "the ДСП has the form of a train's mark");
     type(dsp, "");
     check(hands(dsp) == 2 && dsp.client.marks.back().event == sg::GraphEvent::Kind::departed, "its Enter puts the departure after the arrival");
+    check(train_sheet(dsp.client, "2501").operation == "О", "the card has it");
+}
+
+// A train's card: its stations of formation and destination by its timetable, its operations shortened.
+void test_card_words() {
+    auto loaded = sim::load_line(std::filesystem::path(OPENRTS_SOURCE_DIR) / "arm" / "demo" / "sim-line.json5");
+    if (!loaded.ok()) return;
+    auto scenario = loaded.line->scenario;
+    std::erase_if(scenario.trains, [](const sim::TrainPlan& t) { return t.number != "301" && t.where.empty(); });
+    sim::TrainPlan formed;
+    for (const auto& t : scenario.trains)
+        if (!t.where.empty()) formed = t;
+    formed.number = "2501";
+    formed.kind = 1;
+    formed.where = "Берёзово:3П";
+    formed.stops = {{"Берёзово", 100'000}};
+    scenario.trains.push_back(formed);
+    sim::Simulator simulator(loaded.line, scenario);
+    Console dnc(simulator, sg::Role::dnc, sg::StationId::none);
+    const auto& in = simulator.infra();
+    std::vector<TrainFacts> facts(1);
+    facts.front().number = "2501";
+    facts.front().plan = {{.station = in.station("Берёзово"), .departure_s = 100'000}, {.station = in.station("Кедровая"), .arrival_s = 101'000}};
+    for (const auto& plan : scenario.trains)
+        if (plan.number == "301") {
+            facts.emplace_back();
+            facts.back().number = "301";
+            facts.back().plan = sim::planned_times(*loaded.line, plan);
+        }
+    dnc.client.tell(facts);
+    std::string words;
+    for (int i = 0; i < 25 * 60 * sg::ticks_per_second; ++i) {
+        dnc.session.on_step(simulator.step());
+        if (i % (5 * sg::ticks_per_second) != 0) continue;
+        dnc.client.pump();
+        const auto sheet = train_sheet(dnc.client, "301");
+        if (!sheet.operation.empty() && !words.ends_with("[" + sheet.operation + "]")) words += "[" + sheet.operation + "]";
+        if (i == 60 * sg::ticks_per_second) {
+            const auto stands = train_sheet(dnc.client, "2501");
+            check(stands.operation == "СФ" && stands.station == "Берёзово", "a train that begins at its station of formation is formed there: " + stands.operation);
+        }
+    }
+    const auto sheet = train_sheet(dnc.client, "301");
+    check(sheet.formed == "Сосновка" && sheet.bound == "Кедровая", "the stations of formation and destination: " + sheet.formed + ", " + sheet.bound);
+    check(words.find("[С]") != std::string::npos, "it passes a station: " + words);
+    check(train_sheet(dnc.client, "М5").formed.empty(), "a unit with no timetable: where it is from is not known");
+
+    // The windows with its cars, of a server that tells them: asked while they are open, written for the
+    // cars marked; a table too wide or too long for the screen scrolls in a window that stays on it.
+    const auto window = [](const std::string& id) -> const ImGuiWindow* {
+        for (const auto* w : ImGui::GetCurrentContext()->Windows)
+            if (w->Active && std::string(w->Name).find(id) != std::string::npos) return w;
+        return nullptr;
+    };
+    using What = sg::PapersAsk::What;
+    std::vector<sg::PapersAsk> asked;
+    dnc.client.ask_papers = [&](const sg::PapersAsk& ask) { asked.push_back(ask); };
+    facts[0].id = 5;
+    facts[0].present = true;
+    dnc.client.tell({facts[0]});
+    const auto was = ImGui::GetIO().DisplaySize;
+    ImGui::GetIO().DisplaySize = {900.0f, 700.0f};
+    dnc.desk.perform("graph.card:2501");
+    dnc.desk.perform("graph.page:consist");
+    dnc.desk.perform("graph.page:schedule");
+    dnc.draw(4);
+    const auto count = [&](const What what) { return std::count_if(asked.begin(), asked.end(), [&](const sg::PapersAsk& a) { return a.what == what && a.train == 5; }); };
+    check(count(What::cars) == 1 && count(What::locos) == 1, "its cars and its written stations are asked for, not in every frame: " + std::to_string(asked.size()));
+    sg::TrainPapers papers{.train = 5, .revision = 9, .from = "Липовая", .to = "Сосновка"};
+    papers.cars.push_back({.id = 100, .name = "ЛОК-1", .kind = "locomotive", .traction = true, .tare_kg = 180'000});
+    for (std::uint64_t i = 1; i <= 60; ++i)
+        papers.cars.push_back({.id = 100 + i, .kind = i % 2 ? "gondola" : "tanker", .tare_kg = 24'000, .load_kg = i <= 40 ? 60'000 : i <= 50 ? 0 : -1, .cargo = i <= 40 ? "Щебень" : "",
+                               .destination = i <= 30 ? "Кедровая" : "", .consignee = i == 7 ? "Очень длинное название получателя этого вагона" : ""});
+    dnc.client.take(papers);
+    dnc.draw(4);
+    check(train_sheet(dnc.client, "2501").formed == "Липовая" && train_sheet(dnc.client, "2501").bound == "Сосновка", "the stations a dispatcher wrote go before the timetable's");
+    const auto inside = [&](const char* id) {
+        const auto* w = window(id);
+        return w && w->Pos.x >= 0.0f && w->Pos.y >= 0.0f && w->Pos.x + w->Size.x <= 900.5f && w->Pos.y + w->Size.y <= 700.5f;
+    };
+    check(inside("###train_page_schedule") && inside("###train_page_consist"), "both windows are on a screen narrower than their tables");
+    const auto* table = window("##page_cars");
+    check(table && table->ScrollbarX && table->ScrollbarY, "the sheet of cars scrolls both ways there");
+    asked.clear();
+    dnc.desk.perform("graph.paper.mark:2-4");
+    dnc.desk.perform("graph.paper.consignee:Завод");
+    check(asked.size() == 1 && asked[0].what == What::write_cars && asked[0].ids == std::vector<std::uint64_t>{102, 103, 104} && asked[0].field == sg::CarField::consignee && asked[0].text == "Завод",
+          "written for the cars marked, the locomotive has no number among them");
+    dnc.client.take({.train = 5, .revision = 9, .same = true});
+    check(dnc.client.papers(5, sg::TrainPapers::Part::cars) && dnc.client.papers(5, sg::TrainPapers::Part::cars)->cars.size() == 61, "nothing new: what was told stays");
+    dnc.desk.perform("graph.page:destinations");
+    dnc.desk.perform("graph.page:cargo");
+    dnc.desk.perform("graph.page:locomotive");
+    dnc.draw(4);
+    dnc.client.take({.train = 5, .part = sg::TrainPapers::Part::locos, .revision = 3, .locos = {{.id = 100, .name = "ЛОК-1", .depot = "ТЧ-1", .metres = 12'300, .trips = {{"2501", "Берёзово", "Липовая", 60, 900, 12'300}}}}});
+    dnc.draw(4);
+    check(inside("###train_page_destinations") && inside("###train_page_cargo") && inside("###train_page_locomotive"), "the sums' windows and the locomotive's too");
+    ImGui::GetIO().DisplaySize = was;
 }
 
 // The cells in a window at the screen's corner, made anew: `kept` holds the former ones, so no two frames' lie in the same place.
@@ -1337,7 +1449,9 @@ int main(int argc, char** argv) {
     }
 
     test_typed_times();
+    panels().mini = false; // its window would lie over the graph's clicked parts
     test_desk();
+    test_card_words();
     test_desk_hand();
     test_cells();
     test_station_zoom();

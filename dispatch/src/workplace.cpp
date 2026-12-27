@@ -1296,6 +1296,7 @@ struct Workplace::Impl {
         if (key != layout_role) {
             write_layout(); // the seat left: its layout as it stood
             ImGui::ClearIniSettings();
+            dispatch::panels().mini_placed = false; // this seat's file says where its own is
             layout_role = key;
             layout_restored = false;
             layout_midway = frames > 0;
@@ -1334,6 +1335,7 @@ struct Workplace::Impl {
     }
 
     void lay_out(const ImGuiID dockspace, const ImVec2 size) {
+        dispatch::panels().mini_placed = false; // it finds its place beside the graph anew
         ImGui::DockBuilderRemoveNode(dockspace);
         ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
         ImGui::DockBuilderSetNodeSize(dockspace, size);
@@ -1432,6 +1434,7 @@ struct Workplace::Impl {
                 panel(tr("The line's journal"), shown.line_journal);
             }
             if (desk) panel(tr("The station's protocol (a panel)"), shown.journal);
+            panel(tr("The line's mini-diagram (a window)"), shown.mini);
             panel(tr("The legend under a diagram"), shown.legend);
             ImGui::Separator();
             if (ImGui::MenuItem(tr("Hint a route's possible ends"), nullptr, hint_ends)) {
@@ -2580,9 +2583,9 @@ struct Workplace::Impl {
             } else if (token.starts_with("sim.")) {
                 scripted(token.substr(4));
             } else if (token.starts_with("panel:")) {
-                // panel:<trains, journal, protocol or legend>:<0 or 1>, as «Вид» has them
+                // panel:<trains, journal, protocol, legend or mini>:<0 or 1>, as «Вид» has them
                 auto& shown = dispatch::panels();
-                for (const auto& [name, on] : {std::pair<std::string_view, bool*>{"trains", &shown.line_trains}, {"journal", &shown.line_journal}, {"protocol", &shown.journal}, {"legend", &shown.legend}})
+                for (const auto& [name, on] : {std::pair<std::string_view, bool*>{"trains", &shown.line_trains}, {"journal", &shown.line_journal}, {"protocol", &shown.journal}, {"legend", &shown.legend}, {"mini", &shown.mini}})
                     if (std::string_view(token).substr(6).starts_with(name)) *on = !token.ends_with(":0");
             } else if (token.starts_with("menu:")) {
                 script_menu = token.substr(5);
@@ -2634,12 +2637,19 @@ struct Workplace::Impl {
     // What is known of each train besides the interlocking's mark, for its card: a real line's from
     // the server (who drives, what the train is made of), a trainer's line's from the trainer.
     void tell_trains() {
+        // The trains' cars: a real route's, from a server that has words for them.
+        const bool tells = remote && on_line && line && !line->route.empty() && client->hello().knows(8);
+        if (tells && !client->ask_papers) client->ask_papers = [this](const sg::PapersAsk& ask) { if (remote) remote->ask_papers(ask); };
+        else if (!tells) client->ask_papers = nullptr;
+        if (remote)
+            for (auto& consist : remote->take_papers()) client->take(std::move(consist));
         std::vector<dispatch::TrainFacts> facts;
         if (remote && on_line)
             for (const auto& t : remote->trains()) {
                 if (t.number.empty()) continue;
                 dispatch::TrainFacts f;
                 f.number = t.number;
+                f.id = t.id;
                 f.who = t.who == sim::LineTrain::Who::server ? dispatch::TrainFacts::Who::server
                         : t.who == sim::LineTrain::Who::player ? dispatch::TrainFacts::Who::player : dispatch::TrainFacts::Who::nobody;
                 f.driver = t.driver;

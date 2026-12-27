@@ -7458,6 +7458,15 @@ const IndustryStats& GameServer::industry() const noexcept { return impl_->indus
 
 IndustryStats& GameServer::industry() noexcept { return impl_->industry; }
 
+std::vector<std::vector<IndustryStats::Load>> GameServer::car_loads(const std::uint32_t train) const {
+    std::vector<std::vector<IndustryStats::Load>> out;
+    const auto* t = impl_->train(train);
+    if (!t) return out;
+    out.reserve(t->record.cars.size());
+    for (std::uint32_t car = 0; car < t->record.cars.size(); ++car) out.push_back(impl_->kept_loads(*t, train, car));
+    return out;
+}
+
 void GameServer::set_industries(std::shared_ptr<const industry::RouteIndustries> route) {
     impl_->destinations = route && !route->industries.empty() ? std::make_unique<CarDestinations>(std::move(route)) : nullptr;
 }

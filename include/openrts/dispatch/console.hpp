@@ -203,6 +203,10 @@ struct Panels {
     bool line_journal = true; // «Протокол участка»
     bool journal = true;      // a station's «Протокол»
     bool legend = true;       // the legends under the line, the graph and the diagram
+    bool mini = true;         // the line's mini-diagram beside the graph
+    // The mini-diagram has its place in the windows' layout (GraphDesk puts it beside the graph the
+    // first time, and leaves it out where the graph has little room).
+    bool mini_placed = false;
 };
 [[nodiscard]] Panels& panels();
 // ImGui::Begin of such a panel, a cross on its tab: closed by it, `shown` is false from the next frame on.

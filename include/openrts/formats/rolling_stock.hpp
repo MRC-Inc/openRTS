@@ -454,6 +454,10 @@ struct WagonDefinition {
     // load_wagon: what the car's loaded pair carries, kg (loaded_pair_load:
     // the pair's mass over its own); 0: no pair, or not a full one.
     float pair_load{};
+    // load_wagon: the mass of the same car empty, kg, where this file is the
+    // loaded one of a pair (empty_pair_name): the car's tare. 0: no pair, or
+    // the pair is no lighter.
+    float empty_pair_mass{};
     float wheel_radius{};       // m
     std::uint8_t wheels{};      // NumWheels
     // Coupling blocks in file order; the second is a copy of the first when
@@ -560,6 +564,8 @@ using WagonRules = std::function<WagonOverrides(const struct WagonDefinition& ca
 // "rzFr_Tanker-0007f". The loaded one's name for an empty one's (no
 // extension); "" when `name` is not an empty car's.
 [[nodiscard]] std::string loaded_pair_name(std::string_view name);
+// And the empty one's for a loaded one's; "" when `name` is not a loaded car's.
+[[nodiscard]] std::string empty_pair_name(std::string_view name);
 // What the loaded one of such a pair carries by the two masses, kg; 0 when
 // that is not the car full (no more than the empty one, under half of its
 // mass or over five times it: docs/cargo.md, "A car's weight limit").

@@ -36,14 +36,18 @@ void settings_line(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* line
     const std::string_view text(line);
     if (constexpr std::string_view key = "StretchesFolded="; text.starts_with(key)) stretches_folded = text.substr(key.size()) == "1";
     auto& p = panels();
-    for (const auto& [key, shown] : {std::pair<std::string_view, bool*>{"LineTrains=", &p.line_trains}, {"LineJournal=", &p.line_journal}, {"Journal=", &p.journal}, {"Legend=", &p.legend}})
+    for (const auto& [key, shown] : {std::pair<std::string_view, bool*>{"LineTrains=", &p.line_trains}, {"LineJournal=", &p.line_journal}, {"Journal=", &p.journal}, {"Legend=", &p.legend}, {"GraphMini=", &p.mini}})
         if (text.starts_with(key)) *shown = text.substr(key.size()) != "0";
+    if (text.starts_with("GraphMini=")) p.mini_placed = true;
 }
 
 void settings_write(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* out) {
     const auto& p = panels();
-    out->appendf("[%s][station]\nStretchesFolded=%d\nLineTrains=%d\nLineJournal=%d\nJournal=%d\nLegend=%d\n\n", handler->TypeName, stretches_folded ? 1 : 0,
+    out->appendf("[%s][station]\nStretchesFolded=%d\nLineTrains=%d\nLineJournal=%d\nJournal=%d\nLegend=%d\n", handler->TypeName, stretches_folded ? 1 : 0,
                  p.line_trains ? 1 : 0, p.line_journal ? 1 : 0, p.journal ? 1 : 0, p.legend ? 1 : 0);
+    // Not before it has its place: a seat that never opened the graph keeps none.
+    if (p.mini_placed || !p.mini) out->appendf("GraphMini=%d\n", p.mini ? 1 : 0);
+    out->append("\n");
 }
 
 // The legend line: what each colour and mark means.

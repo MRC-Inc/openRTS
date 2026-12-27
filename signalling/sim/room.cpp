@@ -496,6 +496,7 @@ struct Room::Impl {
     Tick real_sent_at = 0;
     std::vector<NumberGiven> numbers;
     std::vector<DestinationAsked> destination_asks;
+    std::vector<PapersAsked> papers_asks;
 
     Impl(Room& r, std::shared_ptr<const Line> l, Options o) : room(r), line(std::move(l)), options(o) { fresh(); }
 
@@ -824,6 +825,19 @@ struct Room::Impl {
             destination_asks.push_back({m.user, m.name, std::move(ask)});
             return;
         }
+        if (kind == T::papers) {
+            PapersAsk ask;
+            if (!options.outside || !papers_ask_from(text, ask).empty()) return;
+            if (ask.writes() && !m.seated) {
+                say(trf("signalling: %s: a train's cars are for a DSP or a DNC to write of", m.name.c_str()));
+                return;
+            }
+            // One answer to what is asked again before it came.
+            if (!ask.writes())
+                std::erase_if(papers_asks, [&](const PapersAsked& a) { return a.user == m.user && a.ask.what == ask.what && a.ask.train == ask.train; });
+            papers_asks.push_back({m.user, m.name, std::move(ask)});
+            return;
+        }
         if (kind == T::act || kind == T::set_clock) {
             if (!options.trainer) {
                 say(trf("signalling: %s: the trainer's menu is closed to the consoles", m.name.c_str()));
@@ -1108,6 +1122,14 @@ std::vector<Room::DestinationAsked> Room::take_destination_asks() {
 
 void Room::offer(const std::uint32_t user, const DestinationOffer& offer) {
     if (auto* m = impl_->find(user); m && m->joined) impl_->send(*m, wire::Type::destinations, destination_offer_text(offer));
+}
+
+std::vector<Room::PapersAsked> Room::take_papers_asks() {
+    return std::exchange(impl_->papers_asks, {});
+}
+
+void Room::tell(const std::uint32_t user, const TrainPapers& papers) {
+    if (auto* m = impl_->find(user); m && m->joined) impl_->send(*m, wire::Type::papers, papers_text(papers));
 }
 
 bool Room::free_seat(const std::uint32_t user) {

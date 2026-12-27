@@ -57,6 +57,9 @@ enum class Type : std::uint32_t {
     mark_ask = 77, // a console: a mark to put, to end or to take off
     // Where a real line's cars go to be worked (sim::DestinationAsk).
     destinations = 78, // a console: a train's places asked, one chosen; the server: the places
+    // A train's cars and locomotives for its card (train_papers.hpp). The last number of the consoles'
+    // range: whatever else a console will ask for goes by this one too, its text says `what` it is.
+    papers = 79, // a console: a train's cars or locomotives asked, or something written for them; the server: them
 };
 inline constexpr std::uint32_t first_type = 48;
 inline constexpr std::uint32_t last_type = 79;

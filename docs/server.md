@@ -1740,6 +1740,10 @@ the server changes. It cannot be given together with `--signalling-line`
     «Тренажёр» was: the server's time (a console does not run it), the
     trains with who drives each and where it is, the seats. Faults are
     only what happens in the game; nothing is switched on from a console;
+    the windows of a train's card show its cars one by one, by
+    destination and by cargo, and what its locomotives have run in the
+    session, and a dispatcher writes there what the game does not know
+    (native-signalling-implementation.md, «The cars' windows»);
   - **a station nobody holds keeps what was set**: its routes stay, no
     automation sets new ones (`signalling auto <station>|all on` turns
     the through routes' automation on for the stations nobody holds; it

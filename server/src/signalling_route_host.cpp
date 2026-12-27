@@ -8,6 +8,7 @@
 #include <openrts/formats/signal_config.hpp>
 #include <openrts/net/v2/signalling.hpp>
 #include <openrts/server/game_server.hpp>
+#include <openrts/server/train_sheets.hpp>
 #include <openrts/signalling/canonical.hpp>
 #include <openrts/signalling/chain.hpp>
 #include <openrts/signalling/occupancy.hpp>
@@ -71,7 +72,12 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
     std::unique_ptr<sg::OccupancyBuilder> occupancy;
     sg::Field field;
     std::vector<sim::LineTrain> trains;
+    std::map<std::uint32_t, double> train_speeds; // m/s, of `trains`
+    std::vector<std::uint32_t> tail_first;        // those that run with their first car behind
     std::map<std::uint32_t, std::vector<sim::TrainWork>> works; // by train: where its cars go
+    TrainSheets sheets; // the trains' cars and locomotives, for the consoles' cards
+    std::map<std::uint32_t, std::size_t> sheet_cars; // by train: how many cars it had when `sheets` looked at it last
+    double sheets_at = -1.0; // when they all were, seconds after the session's start
     double clock = 0.0, people_at = 0.0; // real seconds
     std::map<std::uint32_t, double> gone; // a console's user who went: when
     std::uint64_t sent = 0, sent_bytes = 0, taken = 0;
@@ -320,6 +326,8 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         const auto& in = infra();
         places.clear();
         trains.clear();
+        train_speeds.clear();
+        tail_first.clear();
         uncertain = 0;
         for (const auto& t : game.train_places()) {
             sim::LineTrain row;
@@ -337,6 +345,8 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             row.loco = t.loco;
             if (const auto it = works.find(t.id); it != works.end()) row.works = it->second;
             trains.push_back(std::move(row));
+            train_speeds[t.id] = t.speed;
+            if (t.rear_first) tail_first.push_back(t.id);
             sg::TrainPlace p;
             p.train = static_cast<sg::TrainId>(t.id);
             if (t.number != 0) p.number = std::to_string(t.number);
@@ -470,6 +480,8 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
     void take_output() {
         const auto& in = infra();
         const auto& out = room->simulator().last().world;
+        for (const auto& e : room->simulator().last().graph)
+            if (e.hand == 0 && e.station != sg::StationId::none) sheets.event(e, in.at(e.station).name);
         for (const auto id : out.changes.signals) signals_changed.push_back(id);
         for (const auto& e : out.journal) say(e.station, e.text);
         for (const auto& r : out.replies) {
@@ -973,6 +985,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         follow_clock();
         if (pending_s >= tick_s) {
             read_field();
+            look_at_sheets((std::min)(std::floor(pending_s / tick_s), static_cast<double>(ticks_a_step)) * tick_s);
             for (int n = 0; n < ticks_a_step && pending_s >= tick_s; ++n) {
                 pending_s -= tick_s;
                 room->simulator().set_field(field);
@@ -1067,6 +1080,91 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         room->offer(asked.user, offer);
     }
 
+    // Seconds after the session's start, by the line's ticks.
+    [[nodiscard]] double session_s() const { return static_cast<double>(state().tick) * tick_s; }
+
+    // The trains' locomotives and what they have run in `seconds` of the game's time (`trains` as just read).
+    void look_at_sheets(const double seconds) {
+        const double now = session_s();
+        const bool all = sheets_at < 0.0 || now - sheets_at >= 1.0 || now < sheets_at;
+        if (all) sheets_at = now;
+        for (const auto& t : trains) {
+            const auto id = static_cast<std::uint32_t>(t.id);
+            auto& cars = sheet_cars[id];
+            if (all || cars != static_cast<std::size_t>(t.cars)) {
+                const auto numbers = game.car_numbers(id);
+                const auto definitions = game.car_definitions(id);
+                if (numbers.size() == definitions.size() && !numbers.empty()) {
+                    std::vector<std::uint64_t> locos;
+                    for (std::size_t i = 0; i < numbers.size(); ++i)
+                        if (definitions[i] && definitions[i]->engine) locos.push_back(numbers[i]);
+                    sheets.look(t.id, t.number, locos, now);
+                    cars = numbers.size();
+                }
+            }
+            if (t.state == sim::LineTrain::State::runs) sheets.ran(t.id, train_speeds[id] * seconds);
+        }
+        if (!all) return;
+        std::erase_if(sheet_cars, [&](const auto& s) { return std::none_of(trains.begin(), trains.end(), [&](const sim::LineTrain& t) { return t.id == s.first; }); });
+        sheets.forget(now);
+    }
+
+    // A train's cars from its head, with all the game knows of each.
+    [[nodiscard]] std::vector<TrainSheets::Car> cars_of(const std::uint32_t train) const {
+        const auto numbers = game.car_numbers(train);
+        const auto definitions = game.car_definitions(train);
+        const auto names = game.car_names(train);
+        const auto loads = game.car_loads(train);
+        std::vector<TrainSheets::Car> cars;
+        if (numbers.size() != definitions.size() || numbers.size() != names.size()) return cars;
+        for (std::size_t i = 0; i < numbers.size(); ++i) {
+            TrainSheets::Car car{.id = numbers[i], .definition = definitions[i], .file = names[i]};
+            if (i < loads.size())
+                for (const auto& load : loads[i]) car.loads.push_back({.cargo = load.cargo, .name = game.cargo_name(load.cargo), .mass_kg = load.mass_kg});
+            if (game.has_industries())
+                for (const auto& going : game.cars_going(train, static_cast<std::uint32_t>(i))) {
+                    if (going.action == industry::Action::none) continue;
+                    car.destination = going.name;
+                    car.tracks = going.tracks;
+                    car.action = static_cast<std::uint8_t>(going.action);
+                }
+            cars.push_back(std::move(car));
+        }
+        const auto it = std::find(tail_first.begin(), tail_first.end(), train);
+        if (it != tail_first.end()) std::reverse(cars.begin(), cars.end());
+        return cars;
+    }
+
+    // A console's card of a train: its cars or its locomotives asked, or something written for them.
+    void papers(const sim::Room::PapersAsked& asked) {
+        using What = sg::PapersAsk::What;
+        const auto& ask = asked.ask;
+        const auto cars = cars_of(static_cast<std::uint32_t>(ask.train));
+        std::string error;
+        if (ask.writes()) {
+            error = sheets.write(ask, cars, session_s());
+            const auto train = static_cast<unsigned long long>(ask.train);
+            if (!error.empty()) game.log_line(trf("signalling: %s: not written for train %llu (%s)", asked.name.c_str(), train, error.c_str()));
+            else if (ask.what == What::write_ends)
+                game.log_line(trf("signalling: %s: train %llu goes from «%s» to «%s»", asked.name.c_str(), train, ask.from.c_str(), ask.to.c_str()));
+            else game.log_line(trf("signalling: %s: train %llu, cars %zu: «%s» written", asked.name.c_str(), train, ask.ids.size(), ask.text.c_str()));
+        }
+        sg::TrainPapers answer;
+        if (ask.what == What::locos || ask.what == What::write_depot) {
+            std::vector<TrainSheets::Loco> locos;
+            for (const auto& car : cars)
+                if (car.definition && car.definition->engine)
+                    locos.push_back({car.id, car.definition->display_name.empty() ? car.definition->name : car.definition->display_name});
+            answer = sheets.locos(ask.train, locos);
+        } else {
+            answer = sheets.cars(ask.train, cars);
+        }
+        answer.revision = papers_revision(answer);
+        answer.same = !ask.writes() && ask.seen == answer.revision;
+        answer.error = std::move(error);
+        room->tell(asked.user, answer);
+    }
+
     void consoles(const double real_seconds) {
         clock += real_seconds;
         if (clock - people_at >= people_period_s) {
@@ -1107,6 +1205,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                                   static_cast<unsigned long long>(given.ask.train), error.c_str()));
         }
         for (const auto& asked : room->take_destination_asks()) destinations(asked);
+        for (const auto& asked : room->take_papers_asks()) papers(asked);
         for (auto& o : room->take()) {
             ++sent;
             sent_bytes += o.text.size();

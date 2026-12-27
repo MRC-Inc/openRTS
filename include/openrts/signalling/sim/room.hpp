@@ -15,6 +15,7 @@
 // nobody sits as one). A person who leaves gives his station to the
 // automation and his sections' stations too.
 
+#include <openrts/signalling/train_papers.hpp>
 #include <openrts/signalling/sim/local_session.hpp>
 #include <openrts/signalling/sim/simulator.hpp>
 #include <openrts/signalling/wire.hpp>
@@ -254,6 +255,15 @@ public:
     };
     [[nodiscard]] std::vector<DestinationAsked> take_destination_asks();
     void offer(std::uint32_t user, const DestinationOffer& offer);
+    // What the consoles asked of the trains' cars (signalling/train_papers.hpp), and wrote (seated ones;
+    // another's is left); taken by the call, answered by tell().
+    struct PapersAsked {
+        std::uint32_t user = 0;
+        std::string name;
+        PapersAsk ask;
+    };
+    [[nodiscard]] std::vector<PapersAsked> take_papers_asks();
+    void tell(std::uint32_t user, const TrainPapers& papers);
     // The host frees a person's seat (the server's console): his console stays on the line.
     bool free_seat(std::uint32_t user);
     // What to send, in order; taken by the call.

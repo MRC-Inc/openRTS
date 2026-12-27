@@ -87,6 +87,8 @@ void names_and_loads() {
     check(loaded_pair_name("rzFr_Tanker-0007e") == "rzFr_Tanker-0007f" && loaded_pair_name("mdd_750_tanker_1_E") == "mdd_750_tanker_1_F", "an empty car's pair");
     check(loaded_pair_name("rzFr_Tanker-0007f").empty() && loaded_pair_name("vl10-1").empty() && loaded_pair_name("e").empty() && loaded_pair_name("").empty(),
           "a loaded car, another, a letter alone: none");
+    check(formats::empty_pair_name("rzFr_Tanker-0007f") == "rzFr_Tanker-0007e" && formats::empty_pair_name("rzFr_Tanker-0007e").empty() && formats::empty_pair_name("f").empty(),
+          "a loaded car's pair");
     check(near(loaded_pair_load(24000.0f, 92000.0f), 68000.0f) && near(loaded_pair_load(8500.0f, 39000.0f), 30500.0f), "24 t and 92 t: 68 t; a narrow gauge one");
     check(near(loaded_pair_load(32300.0f, 55000.0f), 22700.0f), "a tank for gas, 0.7 of its mass");
     check(loaded_pair_load(62000.0f, 62000.0f) == 0.0f && loaded_pair_load(30000.0f, 24000.0f) == 0.0f, "no heavier: none");
@@ -133,6 +135,9 @@ void files() {
     };
     check(near(car("one-1e").pair_load, 68000.0f, 1.0f) && near(car("one-1e").mass, 24000.0f, 1.0f), "the pair's load, the car's own mass as it is");
     check(car("one-1f").pair_load == 0.0f, "the loaded one has none");
+    check(near(car("one-1f").empty_pair_mass, 24000.0f, 1.0f) && car("one-1e").empty_pair_mass == 0.0f, "and knows what it weighs empty");
+    check(car("same-1f").empty_pair_mass == 0.0f && near(car("little-1f").empty_pair_mass, 52500.0f, 1.0f), "a pair no lighter: none; one with a little on it has its tare");
+    check(near(car("told-1f").empty_pair_mass, 25000.0f, 1.0f), "the empty one's by its companion");
     check(car("lone-1e").pair_load == 0.0f, "no pair: none");
     check(car("same-1e").pair_load == 0.0f && car("little-1e").pair_load == 0.0f, "a pair that is not the car full: none");
     check(near(car("told-1e").pair_load, 60000.0f, 1.0f), "both masses with their companions': " + std::to_string(car("told-1e").pair_load));

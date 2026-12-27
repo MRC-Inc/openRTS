@@ -851,6 +851,13 @@ if(TARGET openrts_signalling_route)
         add_test(NAME openrts.content.signalling_route COMMAND openrts_signalling_route_test "${OPENRTS_TEST_ROOT}")
     endif()
 endif()
+# The cars and locomotives of the trains for a dispatcher's card (server/src/train_sheets.cpp).
+if(TARGET openrts_signalling_route AND TARGET openrts_server)
+    add_executable(openrts_train_sheets_test train_sheets_test.cpp)
+    openrts_configure_target(openrts_train_sheets_test)
+    target_link_libraries(openrts_train_sheets_test PRIVATE openrts_server openrts_signalling openrts_formats openrts_core openrts_text)
+    add_test(NAME openrts.train_sheets COMMAND openrts_train_sheets_test)
+endif()
 # The interlocking on the server's own route (--signalling-route,
 # server/src/signalling_route_host.cpp) on Kuban: a reception asked at the
 # server's console, a TRAFFIC train running in by it, the switches thrown in

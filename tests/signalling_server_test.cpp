@@ -702,6 +702,55 @@ void run(const std::filesystem::path& root) {
                 talk(1.5, &dnc);
                 check(dsp.link.destinations() && !dsp.link.destinations()->error.empty(), "an order for no such place: refused, in words");
             }
+            // Its cars for the dispatcher's card (signalling/train_papers.hpp).
+            using What = sg::PapersAsk::What;
+            (void)dsp.link.take_papers();
+            dsp.link.ask_papers({.train = *freight, .what = What::cars});
+            talk(1.0, &dnc);
+            auto told = dsp.link.take_papers();
+            check(told.size() == 1 && told[0].train == *freight && told[0].cars.size() == game.car_numbers(*freight).size() && !told[0].same, "the DSP is told the train's cars");
+            if (told.size() == 1 && told[0].cars.size() > 3) {
+                const auto was = told[0];
+                int kinds = 0, tares = 0, going = 0;
+                for (const auto& c : was.cars) {
+                    kinds += c.kind.empty() ? 0 : 1;
+                    tares += c.tare_kg > 0 ? 1 : 0;
+                    going += c.destination.empty() ? 0 : 1;
+                }
+                std::cout << "signalling server: " << freight_name << ": " << was.cars.size() << " cars, of a known kind " << kinds << ", of a known tare " << tares << ", with a destination " << going
+                          << "; the second: " << was.cars[1].name << ", " << was.cars[1].kind << ", " << was.cars[1].tare_kg << " + " << was.cars[1].load_kg << " kg\n";
+                check(kinds > 0 && tares > 0 && going > 0, "with their kinds, their tare and where they go");
+                dsp.link.ask_papers({.train = *freight, .what = What::cars, .seen = was.revision});
+                talk(1.0, &dnc);
+                told = dsp.link.take_papers();
+                check(told.size() == 1 && told[0].same && told[0].cars.empty() && told[0].revision == was.revision, "nothing new: only that is said");
+                const sg::PapersAsk write{.train = *freight, .what = What::write_cars, .ids = {was.cars[2].id, was.cars[3].id}, .field = sg::CarField::consignee, .text = "Завод"};
+                dnc.link.ask_papers(write);
+                talk(1.0, &dnc);
+                check(rig.logged("for a DSP or a DNC to write of") && dnc.link.take_papers().empty(), "a console without a seat writes nothing");
+                dsp.link.ask_papers(write);
+                dsp.link.ask_papers({.train = *freight, .what = What::write_ends, .from = "А", .to = "Б"});
+                talk(1.0, &dnc);
+                told = dsp.link.take_papers();
+                check(told.size() == 2 && told.back().error.empty() && told.back().cars.size() == was.cars.size() && told.back().cars[2].consignee == "Завод" &&
+                          told.back().cars[3].consignee == "Завод" && told.back().cars[1].consignee.empty() && told.back().from == "А" && told.back().to == "Б",
+                      "the seated DSP's words are written and told back");
+            }
+            // The train that ran in: what its locomotive has run in the session. It has come to the
+            // station once the graph has its arrival (a stand of some seconds).
+            for (int n = 0; n < 300; ++n) {
+                dsp.link.ask_papers({.train = id, .what = What::locos});
+                talk(1.0, &dnc);
+                told = dsp.link.take_papers();
+                if (told.size() == 1 && !told[0].locos.empty() && !told[0].locos[0].trips.empty() && !told[0].locos[0].trips.back().to.empty()) break;
+            }
+            check(told.size() == 1 && !told[0].locos.empty() && told[0].locos[0].metres > 100 && !told[0].locos[0].trips.empty() && !told[0].locos[0].trips.back().to.empty(),
+                  "its locomotive's run, to the station it came to");
+            if (told.size() == 1 && !told[0].locos.empty() && !told[0].locos[0].trips.empty()) {
+                const auto& l = told[0].locos[0];
+                const auto& t = l.trips.back();
+                std::cout << "signalling server: " << l.name << " has run " << l.metres << " m; train " << t.number << ", «" << t.from << "» to «" << t.to << "», " << t.metres << " m\n";
+            }
             check(game.remove_train(*freight, error), "the freight train off: " + error);
             talk(1.0, &dnc);
         }

@@ -1278,9 +1278,10 @@ numbers if a big line asks for it.
 | 76 | `sig_mark` | s→c | a mark of the train graph: new, changed or taken off |
 | 77 | `sig_mark_ask` | c→s | a mark to put (id 0), to end now (its id) or to take off (its id, `removed`) |
 | 78 | `sig_destinations` | c→s, s→c | where a train's cars go to be loaded and unloaded (`cargo.md`, "Destinations"): the places that suit them asked, or an order, from a seat; the answer: those places, why an order was not carried out |
+| 79 | `sig_papers` | c→s, s→c | the cars of a train, one by one, or its locomotives with their runs, for the windows of its card: asked while such a window is open (with the revision the console has, answered in short where nothing has changed), or written by a dispatcher, from a seat |
 
 A console of an older build leaves the messages it does not know (76
-here), a server of an older build leaves 77 and 78 with a line in its journal.
+here), a server of an older build leaves 77 to 79 with a line in its journal.
 
 **A console's level.** A new message is skipped by a console that does
 not know it; a new word inside a message it knows is not: the state's
@@ -1303,7 +1304,9 @@ the compound routes: a station's `compound`, a route instance's `next`,
 a reason's `route` and the reason `compound_off`. An older console has
 the pieces of a compound route each by itself and cancels them as it
 always did. Level 7 (rules 18): the three yellows of a reception up to a
-dividing signal; an older console has two yellows there. The
+dividing signal; an older console has two yellows there. Level 8: the
+message 79; nothing in the messages before it has changed, and a console
+asks it only of a server of that level. The
 server says its own level in `sig_seated` (`level`; a
 server that does not say it is of level 4), and a console offers its
 dispatcher nothing an older server has no words for.
@@ -1325,9 +1328,10 @@ word of the wire raises `console_level` and gets its line in
 `for_level`. A server of an older build does not read the join's text:
 this program's console there gets what that server has.
 
-Not built yet, numbers 78–79 kept for them: the interest by districts (a
+Not built yet: the interest by districts (a
 console gets the whole line today), the notices to drivers and their
-acknowledgements. The rules below are the plan's and name them; what
+acknowledgements. The numbers 48–79 are all taken: the text of 79 begins
+with what is asked, so what comes next can go by it. The rules below are the plan's and name them; what
 `sig_world` was to carry (the infrastructure's hash) comes in `sig_line`.
 
 **Numbering, gaps and resynchronisation.**
@@ -2182,8 +2186,10 @@ decide; nothing is drawn before his photos of ДУ-61 and ДУ-50 come.
       too (the wheel and the bar on the right), and above the names the
       graph says how much is seen, «Видно станций: 21 из 27; прокрутка
       колесом»;
-    - the line's mini-diagram at the graph's right stands on the graph's
-      own rows: each station's plate on its line, scrolled with it, in
+    - the line's mini-diagram is a window of its own, «Мини-схема
+      участка» (the dispatcher among the testers, 2026-12-27; "Windows that
+      close" below). At the graph's right, its place of the layout, it
+      stands on the graph's own rows: each station's plate on its line, scrolled with it, in
       every height mode (the wheel over it scrolls the graph). Between two
       plates a stretch's block sections are drawn as the room allows: each
       section with its joints and the directions' arrows; with less room
@@ -2313,8 +2319,7 @@ decide; nothing is drawn before his photos of ДУ-61 and ДУ-50 come.
     lost on a stretch goes on from there to the mark); its card
     says who put it and when. In the train's card the last operation's
     source is «автомат» or «вручную (ДСП станции Берёзово (Иванов), 12:44)»; its
-    schedule has a column «Отметка» with the source of each station's times
-    («автомат», «вручную»), and the note says who and when. **Put again, the last one stands**
+    schedule has it among the notes: who and when. **Put again, the last one stands**
     («Изменить…» in its card), both edits are in the journal with who made
     them. When the automatic mark of that visit comes after all, it takes
     the place of the one by hand and the journal says so. Nothing in the
@@ -2335,8 +2340,9 @@ decide; nothing is drawn before his photos of ДУ-61 and ДУ-50 come.
     cars (14 m each, rounded up), the mass in tonnes, the vehicles (and
     how many of them are locomotives), the axles, the leading
     locomotive's name as its file writes it, who drives (a player's name,
-    the server, nobody, the trainer), what it does now with its speed,
-    and where it is. A row is there only when its value is known: a
+    the server, nobody, the trainer), what it does now, and where it is
+    (neither its speed nor the stretch's track: a dispatcher does not look
+    for them in the card). A row is there only when its value is known: a
     trainer's train has a length and no mass, axles or locomotive (the
     scenario gives none), and nothing is made up for it; a train's delay
     against its plan is in the «Расписание» block below. A thread of a train that has left the line says only what it
@@ -2356,30 +2362,87 @@ decide; nothing is drawn before his photos of ДУ-61 and ДУ-50 come.
     of its own (`dispatch::train_sheet`, `GraphDesk::draw_sheet`); the
     pointer over a thread only shows the hand, a script's pointer
     (`graph.hover`) still shows the small card. Its head, as the real
-    one's: the number, signs, index; the latest operation (arrival,
-    departure, passing) with its station, time and track, in red; the
+    one's: the number, the stations of formation and destination (in place
+    of the signs and the index: the dispatcher among the testers,
+    2026-12-27), as the train's timetable has them; the latest operation
+    with its station, time and track, in red, shortened as there: П
+    (arrival), О (departure), С (passing), СФ and РФ (formed, broken up)
+    where the train came onto the line at its station of formation or left
+    it at its destination; the
     normative graph's time of it and the deviation, the source (the
     plan's first station → where the train is → the plan's last), in
-    green; the mass, the length in conventional cars and metres, the cars
-    without locomotives, the passenger cars, the axles, tonnes per axle;
+    green; the mass, the length in conventional cars, the cars without
+    locomotives, the length in metres, the passenger cars, the axles, tonnes per axle;
     the locomotive, the vehicles with traction, the driver (the speed and
     the stretch's track were taken out: the dispatcher needs neither
     there). Below it are buttons, each of which opens its part
     in a window of its own (the dispatcher among the testers 2026-12-25:
-    not tabs scrolled in the card): «Расписание» (the block above),
+    not tabs scrolled in the card): «Расписание» (the block below),
     «Локомотив», «Назначение вагонов», «Натурный лист», «Груз». A window is
-    as large as what it holds, nothing in it is scrolled; it stays with the
+    as large as what it holds; where the screen has no room for that, its
+    table scrolls, sideways too, under its titles (`SheetTable`,
+    `dispatch/src/sheet_table.cpp`), and nothing is cut. It stays with the
     train it was opened for when the card goes on to another, whose button
-    turns it to that train. What the windows hold and in what order the
-    dispatcher will describe later. The title's strip and the border of
+    turns it to that train. The title's strip and the border of
     these windows, of the graph's forms and of the console's dialogs have
     colours of their own, brighter in the one with the focus
     (`begin_floating`).
-    What the server does not tell is «—»: the signs, the index, the park,
-    the head and tail cars, the cars' destinations, the cargo and the
-    list car by car (the rows of message 74 carry the train's totals
-    only). A script: `graph.card:<number>`, then `graph.page:<schedule,
-    warnings, locomotive, destinations, consist or cargo>`.
+    What the server does not tell is «—»: the park, and everything below
+    that the game does not know. A script: `graph.card:<number>`, then
+    `graph.page:<schedule, warnings, locomotive, destinations, consist or
+    cargo>`; for a real train's `graph.paper.mark:<from>-<to>`,
+    `graph.paper.<destination, consignee, oversize, dangerous, note or
+    cargo>:<words>`, `graph.paper.ends:<from>|<to>`,
+    `graph.paper.depot:<words>`.
+
+    **The cars' windows** (2026-12-27; what they hold and in what order is
+    the same dispatcher's; `dispatch/src/train_papers.cpp`,
+    `signalling/train_papers.hpp`, on the server `TrainSheets`,
+    `server/train_sheets.hpp`). They are a real route's: the server is
+    asked (message 79) while such a window is open, every 3 s. A trainer's
+    trains have no cars, a server of an older level does not tell them,
+    and the windows say so.
+    - «Натурный лист»: a row a car from the head: its number in the train,
+      «Номер вагона», «Род вагона», «Вес груза, т», «Тара, т», «Станция
+      назначения», «Получатель», «Негабаритность», «Опасный груз»,
+      «Примечание»; a locomotive has no number in the train and is named in
+      the number's place. The number is the eight figures in the car's
+      file or name, where there are any. The kind: a vehicle's own type,
+      then for a freight car the word in its file (hopper, gondola,
+      boxcar, tanker, flatcar, dumpcar, isothermic, mail), its model
+      (`13-401`) or its number's first figure. The tare and the load come
+      from the pair of files, empty and loaded, or from what the industries
+      loaded; a freight car without either has «—», not a guess. The
+      destination is the place its cargo is worked at (`cargo.md`,
+      «Destinations»), and the note says for what and on which tracks. A
+      cargo is dangerous by itself only where its name leaves no doubt
+      (oil, its products, gas, spirit).
+    - What the game does not know a ДСП or a ДНЦ writes: the cars are
+      marked by clicks (Ctrl and Shift as in any list), a column is chosen,
+      the words are typed (a station also from the list) and «Записать»
+      puts them to all the marked ones, over the game's; empty words are
+      taken off, and the game's are back. The train's stations of
+      formation and destination are written above the table. What is
+      written is the server's, all the consoles see it, it goes with the
+      car into another train, and it lasts as long as the session, as the
+      graph's marks do; a car away from the track for 10 minutes loses it.
+      The journal has a line of each.
+    - «Назначение вагонов» and «Груз» add the same cars up: by station, by
+      cargo (the empty ones apart), how many, the cargo's weight and the
+      weight with the tare. Locomotives are not counted. Where some of the
+      weights are not known the sum says «более».
+    - «Локомотив»: the vehicles with traction, the driver;
+      then each locomotive with its home depot (written there) and what it
+      has run in the session; then its runs, the latest first: the train,
+      from where, when it set out, to where, when it came, km (the last
+      station it has come to; «—» while it has come to none). A run is one
+      train under one number. The server has seen it all itself, by its
+      track and by the graph's events; nothing is kept past the session,
+      because a locomotive has no lasting name between two sessions, and a
+      run under 100 m is not shown.
+    Checks: `tests/train_sheets_test.cpp`, `test_papers` in
+    `tests/signalling_net_test.cpp`, `tests/signalling_server_test.cpp`
+    (on the installation's Kuban).
 
     **The card's «Расписание» block** (2026-12-19; the columns are the
     dispatchers' among the testers, in their order and under their
@@ -5669,7 +5732,16 @@ right. What is closed leaves its room to the others. «Вид» opens them
 again and shows which are closed; «Расставить окна заново» opens all.
 The console keeps what is closed with the windows' layout
 (`dispatch::Panels`, `begin_panel`, `closable_legend`). A script:
-`panel:<trains, journal, protocol or legend>:<0 or 1>`.
+`panel:<trains, journal, protocol, legend or mini>:<0 or 1>`.
+
+«Мини-схема участка» is such a window too (2026-12-27; before, a part of
+the graph's). It takes its place at the graph's right the first time the
+graph is opened, in a layout kept from before as well
+(`GraphDesk::draw_mini`); where the graph would be left less than 1000
+pixels with it, it stays closed until «Вид» asks for it. It is there while
+the graph is, on the graph's rows. Moved elsewhere or floating it is a
+window for itself: the stations are spread over its height, and it stays
+when another tab lies over the graph.
 
 **Trains by number** (2026-12-26; the testers had asked for it on the game's
 own console). «Поезда на участке» goes by number, as numbers: 998 before

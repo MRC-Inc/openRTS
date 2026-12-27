@@ -185,7 +185,7 @@ struct Rig {
     std::vector<Console*> consoles;
     std::vector<std::string> log;
 
-    explicit Rig(std::shared_ptr<const sim::Line> l) : line(l), room(std::move(l), sim::Room::Options{true}) {}
+    explicit Rig(std::shared_ptr<const sim::Line> l, const sim::Room::Options& options = sim::Room::Options{true}) : line(l), room(std::move(l), options) {}
 
     [[nodiscard]] const Infrastructure& in() const { return *line->infra; }
     [[nodiscard]] const State& st() const { return room.simulator().world().state(); }
@@ -1110,6 +1110,49 @@ void test_leavers(const std::shared_ptr<const sim::Line>& line) {
 
 // What a console sends is not trusted: texts that do not read, names the line
 // has not, numbers out of any range. The room leaves them and goes on.
+// A real train's cars for the card's windows (message 79): the host is asked, it answers the one who
+// asked; what is written comes only from a seat, and a trainer's line has no such cars.
+void test_papers(const std::shared_ptr<const sim::Line>& line) {
+    using What = PapersAsk::What;
+    sim::Room::Options options{true};
+    options.outside = true;
+    Rig rig(line, options);
+    Console a(11, "Иванов"), b(12, "Петрова");
+    rig.add(a);
+    rig.add(b);
+    rig.talk();
+    a.link->ask_seat(dsp_at(rig.in().station("Берёзово")));
+    rig.talk();
+    a.link->ask_papers({.train = 7, .what = What::cars, .seen = 5});
+    a.link->ask_papers({.train = 7, .what = What::cars, .seen = 6});
+    a.link->ask_papers({.train = 7, .what = What::locos});
+    b.link->ask_papers({.train = 7, .what = What::cars});
+    b.link->ask_papers({.train = 7, .what = What::write_ends, .from = "А", .to = "Б"});
+    a.link->ask_papers({.train = 7, .what = What::write_cars, .ids = {3, 4}, .field = CarField::note, .text = "в голову"});
+    rig.talk();
+    const auto asked = rig.room.take_papers_asks();
+    check(asked.size() == 4 && rig.room.take_papers_asks().empty(), "the host is given what was asked, once: " + std::to_string(asked.size()));
+    if (asked.size() == 4) {
+        check(asked[0].user == 11 && asked[0].ask.seen == 6 && asked[1].ask.what == What::locos && asked[3].user == 12, "the same asked again before the answer: the last one stays");
+        check(asked[2].user == 11 && asked[2].name == "Иванов" && asked[2].ask.ids == std::vector<std::uint64_t>{3, 4} && asked[2].ask.text == "в голову", "and the seated one's words");
+    }
+    check(rig.logged("пульты: Петрова: вносить данные о вагонах может ДСП или ДНЦ"), "a console without a seat writes nothing");
+    TrainPapers papers{.train = 7, .revision = 9};
+    papers.cars = {{.id = 3, .number = "24000001", .kind = "boxcar", .tare_kg = 24000, .load_kg = 0}};
+    rig.room.tell(11, papers);
+    rig.talk();
+    const auto got = a.link->take_papers();
+    check(got.size() == 1 && got[0].revision == 9 && got[0].cars == papers.cars && b.link->take_papers().empty() && a.link->take_papers().empty(), "the answer comes to the one who asked");
+
+    Rig trainer(line);
+    Console c(13, "Сидоров");
+    trainer.add(c);
+    trainer.talk();
+    c.link->ask_papers({.train = 7, .what = What::cars});
+    trainer.talk();
+    check(trainer.room.take_papers_asks().empty(), "a trainer's line has none to tell");
+}
+
 void test_rubbish(const std::shared_ptr<const sim::Line>& line) {
     Rig rig(line);
     const auto berezovo = rig.in().station("Берёзово");
@@ -1317,7 +1360,7 @@ void test_old_console(const std::shared_ptr<const sim::Line>& line) {
         for_level(5, sends);
         check(sends[0].code == ReasonCode::not_your_station && sends[0].subject == ref(StationId{2}), "and «not your station» for a direction asked by the station that sends");
         for_level(console_level, today);
-        check(today[0].code == ReasonCode::invitation_no_light && console_level == 7, "this program's console gets it as it is");
+        check(today[0].code == ReasonCode::invitation_no_light && console_level == 8, "this program's console gets it as it is");
         check(wire::join_level(wire::join_text(2)) == 2 && wire::join_level(wire::join_text()) == console_level && state_level == 7,
               "a console says its level; the state's words are whole from level 7");
         // Level 5 has no compound routes: neither the reason nor the route a reason is about.
@@ -1681,6 +1724,7 @@ int main() {
     test_sections(loaded.line);
     test_calls(loaded.line);
     test_leavers(loaded.line);
+    test_papers(loaded.line);
     test_rubbish(loaded.line);
     test_flood(loaded.line);
     test_old_console(loaded.line);

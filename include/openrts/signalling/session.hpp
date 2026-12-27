@@ -319,7 +319,9 @@ public:
 //      setting (StationState::compound), a route's `next`, the route a reason is
 //      about, the reason compound_off. An older console has the routes of a
 //      compound one each by itself, and asks for none;
-//   7  rules 18: the three yellows. An older console has two there.
+//   7  rules 18: the three yellows. An older console has two there;
+//   8  a train's cars and locomotives for its card (train_papers.hpp), asked for by
+//      the console: an older one never asks, nothing of the state is of it.
 // To a console of an older level the server writes the nearest of what that
 // console knows, in the state, in its changes and in the hash it checks its
 // copy against: such a console works as it did, without the new words. (A
@@ -327,7 +329,7 @@ public:
 // again without end.) A new word of the wire raises the level. A server says
 // its own in its answer to a seat (Hello::level): of an older one a console
 // asks nothing it has no words for.
-inline constexpr int console_level = 7;
+inline constexpr int console_level = 8;
 // The level the state's words are all known from (the aspects of levels 2 and
 // 7, a route's source of level 4, the compound routes of level 6): a console
 // of it or above gets the state, its changes and its hash as they are.

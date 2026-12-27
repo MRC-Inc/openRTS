@@ -34,6 +34,7 @@ std::span<const TextPair> dispatch_texts() {
         {"Trains on the line (a panel)", "Поезда на участке"},
         {"The station's protocol (a panel)", "Протокол станции"},
         {"The legend under a diagram", "Условные обозначения под схемой"},
+        {"The line's mini-diagram (a window)", "Мини-схема участка"},
         {"Responsible commands (%d)", "Ответственные %d"},
         {"Legend: a switch", "Условные обозначения: стрелка"},
         {"Signal heads", "Светофоры"},
