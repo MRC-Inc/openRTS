@@ -47,6 +47,7 @@
 // segments) go on beside it until they move here too (the stage's last
 // part): a switch they throw is a throw asked like any other.
 namespace openrts::simulation {
+class Electrification;
 class SignalSystem;
 class TrackNetwork;
 } // namespace openrts::simulation
@@ -68,11 +69,14 @@ class GameServer;
 class SignallingRouteHost {
 public:
     // Null and `error` when the route gives no line (no station with a
-    // track): the server runs on without the interlocking.
+    // track): the server runs on without the interlocking. `wire`: the
+    // route's electrification, for the consoles' tracks with no overhead
+    // wire; null: they say nothing of it.
     [[nodiscard]] static std::unique_ptr<SignallingRouteHost> start(GameServer& game, simulation::TrackNetwork& network,
                                                                    simulation::SignalSystem* signals, const formats::RouteDatabase& database,
                                                                    const std::string& route, const std::filesystem::path& data,
-                                                                   std::string& error, std::vector<std::string>& lines);
+                                                                   std::string& error, std::vector<std::string>& lines,
+                                                                   const simulation::Electrification* wire = nullptr);
     ~SignallingRouteHost();
     SignallingRouteHost(const SignallingRouteHost&) = delete;
     SignallingRouteHost& operator=(const SignallingRouteHost&) = delete;

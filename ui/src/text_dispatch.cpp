@@ -70,6 +70,8 @@ std::span<const TextPair> dispatch_texts() {
         {"switch being thrown", "стрелка переводится"},
         {"lights as on site", "огни как на месте"},
         {"variant of the way", "вариант пути"},
+        {"no overhead wire", "неэлектрифицированный путь"},
+        {"the whole line: no overhead wire", "вся линия неэлектрифицирована"},
         // The object's panel.
         {"Lights on site", "Огни на месте"},
         {"Commands for %s", "Команды для %s"},

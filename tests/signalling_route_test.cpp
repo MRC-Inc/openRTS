@@ -35,6 +35,7 @@
 #include <openrts/signalling/variants.hpp>
 #include <openrts/signalling/way.hpp>
 #include <openrts/signalling/world.hpp>
+#include <openrts/simulation/electrification.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/ui/text.hpp>
 
@@ -1475,6 +1476,101 @@ void test_occupancy() {
     check(world.state().sections[ix(in.section("А:3П"))].occupancy == sg::Occupancy::unknown, "a silent train's sections are unknown, not occupied");
 }
 
+// The tracks with no overhead wire (signalling/route_wire.hpp, 2026-12-27): the scraps of the data's
+// wire out, and the places on a diagram.
+void test_wire() {
+    using Runs = std::vector<std::vector<std::array<double, 2>>>;
+    // A line 0-1-2-3 of switches at 1 and 2, a siding off 1 to a buffer stop 4, a short spur off 2 to 5.
+    sg::RouteTrack track;
+    const auto node = [&](const bool junction) {
+        sg::RouteTrack::Node n;
+        n.junction = junction;
+        track.nodes.push_back(n);
+    };
+    for (const bool junction : {false, true, true, false, false, false}) node(junction);
+    const auto piece = [&](const std::uint32_t tdb, const std::uint32_t a, const std::uint32_t b, const double length) {
+        sg::RouteTrack::Piece p;
+        p.tdb = tdb;
+        p.a = a;
+        p.b = b;
+        p.length = length;
+        track.pieces.push_back(p);
+    };
+    piece(10, 0, 1, 500.0);
+    piece(11, 1, 2, 400.0);
+    piece(12, 2, 3, 500.0);
+    piece(13, 1, 4, 300.0);
+    piece(14, 2, 5, 40.0);
+    const auto smooth = [&](Runs runs) {
+        sg::smooth_bare(track, runs);
+        return runs;
+    };
+    const auto metres = [](const Runs& runs, const std::size_t p) {
+        double sum = 0.0;
+        for (const auto& r : runs[p]) sum += r[1] - r[0];
+        return sum;
+    };
+    {
+        const auto out = smooth({{}, {}, {}, {{0.0, 300.0}}, {}});
+        check(metres(out, 3) == 300.0 && metres(out, 0) + metres(out, 1) + metres(out, 2) + metres(out, 4) == 0.0, "a siding with no wire is bare whole, the line is not");
+    }
+    {
+        const auto out = smooth({{{200.0, 230.0}}, {}, {}, {}, {}});
+        check(metres(out, 0) == 0.0, "a gap of 30 m in the wire is no track without one");
+        const auto over = smooth({{{470.0, 500.0}}, {{0.0, 45.0}}, {}, {}, {}});
+        check(metres(over, 0) == 30.0 && metres(over, 1) == 45.0, "two gaps that meet at a switch are one of 75 m");
+        const auto end = smooth({{}, {}, {}, {{260.0, 300.0}}, {}});
+        check(metres(end, 3) == 0.0, "the wire's end before a buffer stop is not hatched");
+        const auto spur = smooth({{}, {}, {}, {}, {{0.0, 40.0}}});
+        check(metres(spur, 4) == 40.0, "a spur of 40 m with no wire at all is");
+    }
+    {
+        // The wire over the switch reaches 25 m into the siding.
+        const auto out = smooth({{}, {}, {}, {{25.0, 300.0}}, {}});
+        check(metres(out, 3) == 300.0, "a bare siding is hatched from its switch");
+        const auto half = smooth({{}, {}, {}, {{150.0, 300.0}}, {}});
+        check(metres(half, 3) == 150.0 && half[3].front()[0] == 150.0, "a wire that ends half-way ends half-way");
+        const auto scrap = smooth({{}, {}, {}, {{0.0, 100.0}, {120.0, 300.0}}, {}});
+        check(scrap[3].size() == 1 && metres(scrap, 3) == 300.0, "20 m of wire amid a bare siding is a scrap");
+    }
+
+    // On the diagram: by the drawn piece's metres, its corners too, either way about; joined where straight.
+    diagram::BuildResult built;
+    const auto draw_piece = [&](const diagram::Point a, const diagram::Point b, const std::uint32_t tdb, const double from, const double to, const int stretch = 0) {
+        diagram::TrackPiece t;
+        t.a = a;
+        t.b = b;
+        t.stretch_dir = stretch;
+        built.layout.tracks.push_back(t);
+        auto& s = built.source.pieces.emplace_back();
+        s.edge = 1;
+        s.tdb = tdb;
+        s.from = from;
+        s.to = to;
+        if (stretch != 0) s.edge = diagram::no_edge;
+    };
+    draw_piece({-3, 0}, {0, 0}, 0, 0.0, 0.0, -1);   // the stretch's arrow
+    draw_piece({0, 0}, {10, 0}, 20, 0.0, 500.0);    // bare to its middle
+    draw_piece({10, 0}, {20, 0}, 21, 400.0, 0.0);   // the node runs the other way; bare past 100 m of it
+    draw_piece({20, 0}, {22, 2}, 22, 0.0, 300.0);   // a corner: one place on the track between the two
+    draw_piece({22, 2}, {30, 2}, 22, 0.0, 300.0);
+    sg::RouteWire wire;
+    wire.cover = diagram::WireCover::parts;
+    wire.bare[20] = {{0.0, 250.0}};
+    wire.bare[21] = {{100.0, 400.0}};
+    wire.bare[22] = {{0.0, 300.0}};
+    const auto lines = sg::bare_lines(built, wire);
+    const auto has = [&](const diagram::Point a, const diagram::Point b) {
+        return std::any_of(lines.begin(), lines.end(), [&](const diagram::BareLine& l) {
+            return std::hypot(l.a.x - a.x, l.a.y - a.y) < 1e-6 && std::hypot(l.b.x - b.x, l.b.y - b.y) < 1e-6;
+        });
+    };
+    check(lines.size() == 5 && has({0, 0}, {5, 0}) && has({10, 0}, {17.5, 0}) && has({20, 0}, {22, 2}) && has({22, 2}, {30, 2}) && has({-3, 0}, {0, 0}),
+          "the wire's ends lie on the diagram by the metres, and the stretch's arrow is as the track at the border (" + std::to_string(lines.size()) + " lines)");
+    wire.cover = diagram::WireCover::none;
+    check(sg::bare_lines(built, wire).empty(), "a route with no wire at all hatches nothing");
+}
+
 // ---------------------------------------------------------------- with the game's files
 
 struct Loaded {
@@ -1499,8 +1595,9 @@ Loaded load(const std::filesystem::path& root, const std::string& route_name, co
         return out;
     }
     const auto database = formats::load_route_database(vfs, *route);
+    const auto wire = simulation::Electrification::load(vfs, *route, *network);
     out.load_ms = since(t0);
-    auto built = sg::build_route_line(*network, database, {}, options);
+    auto built = sg::build_route_line(*network, database, {}, options, nullptr, wire.get());
     if (!built.ok()) {
         out.error = built.error;
         return out;
@@ -2289,6 +2386,44 @@ void three_yellows_on_route(const std::string& route, const sg::Infrastructure& 
     check(found == wanted, route + ": the receptions with three yellows, " + std::to_string(wanted.size()) + " wanted, found:" + text);
 }
 
+// The wire on the consoles' diagrams (Кубань's .electrodb): the depot and the yards with none are hatched,
+// the main tracks are not.
+void wire_on_consoles(const sg::RouteLine& line, const sg::sim::Line& console) {
+    check(line.wire.cover == diagram::WireCover::parts && !line.wire.bare.empty(), "Kuban has its wire by parts");
+    std::size_t runs = 0, off = 0, mains = 0, mains_bare = 0;
+    std::string where;
+    for (const auto& view : console.stations) {
+        check(view.layout.wire == diagram::WireCover::parts, view.name + ": the console knows of the wire");
+        runs += view.layout.bare.size();
+        // Every hatched line lies on a drawn piece.
+        const auto on = [](const diagram::Point p, const diagram::TrackPiece& t) {
+            const double dx = t.b.x - t.a.x, dy = t.b.y - t.a.y, l2 = dx * dx + dy * dy;
+            const double at = l2 > 0.0 ? std::clamp(((p.x - t.a.x) * dx + (p.y - t.a.y) * dy) / l2, 0.0, 1.0) : 0.0;
+            return std::hypot(t.a.x + dx * at - p.x, t.a.y + dy * at - p.y) < 0.02;
+        };
+        for (const auto& b : view.layout.bare) {
+            const diagram::Point middle{(b.a.x + b.b.x) / 2, (b.a.y + b.b.y) / 2};
+            if (std::none_of(view.layout.tracks.begin(), view.layout.tracks.end(), [&](const diagram::TrackPiece& t) { return on(middle, t); })) ++off;
+        }
+        for (const auto& t : view.layout.tracks) {
+            if (t.section != "IП" && t.section != "IIП") continue;
+            ++mains;
+            const diagram::Point middle{(t.a.x + t.b.x) / 2, (t.a.y + t.b.y) / 2};
+            for (const auto& b : view.layout.bare)
+                if (on(middle, {.a = b.a, .b = b.b})) {
+                    ++mains_bare;
+                    where += " " + view.name + ":" + t.section;
+                    break;
+                }
+        }
+    }
+    std::printf("  the wire: %zu track nodes with a part of no wire, %zu hatched lines on the diagrams; %zu pieces of the main tracks, %zu of them hatched\n",
+                line.wire.bare.size(), runs, mains, mains_bare);
+    check(runs > 50, "the tracks with no wire are on the diagrams (" + std::to_string(runs) + ")");
+    check(off == 0, "every hatched line lies on a track (" + std::to_string(off) + " do not)");
+    check(mains > 20 && mains_bare == 0, "no main track is hatched (" + std::to_string(mains_bare) + " of " + std::to_string(mains) + ":" + where + ")");
+}
+
 void content(const std::filesystem::path& root) {
     const auto loaded = load(root, "Kuban_RTS");
     check(loaded.line != nullptr, "Kuban builds: " + loaded.error);
@@ -2354,6 +2489,7 @@ void content(const std::filesystem::path& root) {
         const auto& cl = *console.line;
         check(cl.infra->hash == in.hash, "the consoles' line has the server's graph");
         check(cl.route == "kuban_rts" && cl.stations.size() == in.stations.size(), "it names its route and every station");
+        wire_on_consoles(line, cl);
         check(files_ms + read_ms < 2000.0, "the consoles' line is written and read in under 2 s");
         trainer_on_route(console.line);
         timetable_on_route(loaded, console.line, std::getenv("OPENRTS_ROUTE_TIMES") != nullptr);
@@ -2958,6 +3094,7 @@ int main(int argc, char** argv) {
     test_way_inside_a_route();
     test_text();
     test_white_lenses();
+    test_wire();
     if (argc > 1) content(core::utf8_path(argv[1]));
     if (failures == 0) std::printf("signalling route: all checks passed\n");
     return failures == 0 ? 0 : 1;

@@ -58,6 +58,12 @@
 //       with it and without; what STOP_AND_PROCEED and RESTRICTING light on the
 //       masts that have it; --list: each signal without the lens, and each
 //       whose names and lamps differ
+//   openrts-signalling --root <game> --route Kuban_RTS --wire [--list]
+//   openrts-signalling --root <game> --route "*" --wire
+//       the stations' tracks with no overhead wire (signalling/route_wire.hpp), as
+//       their consoles hatch them: how many of each station's numbered tracks have
+//       none and how many have it over a part, the metres, the shortest stretch
+//       drawn; --list: each such track
 //
 // A tool for checking: its output is English.
 
@@ -75,9 +81,11 @@
 #include <openrts/signalling/canonical.hpp>
 #include <openrts/signalling/derive_stations.hpp>
 #include <openrts/signalling/route_line.hpp>
+#include <openrts/signalling/route_wire.hpp>
 #include <openrts/signalling/variants.hpp>
 #include <openrts/signalling/world.hpp>
 #include <openrts/simulation/diamonds.hpp>
+#include <openrts/simulation/electrification.hpp>
 #include <openrts/simulation/signals.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/ui/text.hpp>
@@ -123,7 +131,8 @@ struct Options {
     bool spacing = false;      // every station's empty rows between near neighbours, as its console draws them
     bool invitation = false;   // the train signals by the invitation's light
     bool variants = false;     // the stations' variant buttons
-    bool list = false;         // with --invitation: each signal without the light; with --variants: each button
+    bool wire = false;         // the stations' tracks with no overhead wire
+    bool list = false;         // with --invitation: each signal without the light; with --variants: each button; with --wire: each track
     int width = 1920, height = 1080;
 };
 
@@ -139,7 +148,9 @@ void usage() {
                "openrts-signalling --root <game> --route <name or \"*\"> --invitation [--list]\n"
                "  the train signals with a lunar-white lens for the invitation and without; --list: each one without\n"
                "openrts-signalling --root <game> --route <name or \"*\"> --variants [--list]\n"
-               "  the stations' variant buttons («В1»): how many ways they tell apart; --list: each button and each way\n",
+               "  the stations' variant buttons («В1»): how many ways they tell apart; --list: each button and each way\n"
+               "openrts-signalling --root <game> --route <name or \"*\"> --wire [--list]\n"
+               "  the stations' tracks with no overhead wire, as their consoles hatch them; --list: each track\n",
                stderr);
 }
 
@@ -777,6 +788,88 @@ int variants_report(core::Vfs& vfs, const std::string& name, VariantTotals& all,
     return 0;
 }
 
+// --wire: every station's tracks with no overhead wire (signalling/route_wire.hpp), as its console
+// hatches them (diagram::Layout::bare).
+int wire_report(core::Vfs& vfs, const std::string& name, const bool list) {
+    namespace sg = signalling;
+    const auto route = core::VirtualPath::parse("ROUTES/" + name);
+    std::string error;
+    const auto network = route ? simulation::TrackNetwork::load(vfs, *route, &error) : nullptr;
+    if (!network) {
+        std::printf("%s: the route's track does not load: %s\n", name.c_str(), error.c_str());
+        return 1;
+    }
+    const auto electrification = simulation::Electrification::load(vfs, *route, *network);
+    const auto built = sg::build_route_line(*network, formats::load_route_database(vfs, *route), {}, {}, nullptr, electrification.get());
+    if (!built.ok()) {
+        std::printf("%s: the line does not build: %s\n", name.c_str(), built.error.c_str());
+        return 1;
+    }
+    const auto& line = *built.line;
+    static const char* const covers[] = {"not known", "over every track", "over the tracks but these", "none: the route is not electrified"};
+    double metres = 0.0, bare = 0.0;
+    std::size_t stretches = 0;
+    for (const auto& p : line.track.pieces) {
+        metres += p.length;
+        if (const auto it = line.wire.bare.find(p.tdb); it != line.wire.bare.end())
+            for (const auto& r : it->second) {
+                bare += r[1] - r[0];
+                ++stretches;
+            }
+    }
+    std::printf("%s: the wire: %s; track %.1f km, with no wire %.1f km in %zu stretches\n", name.c_str(), covers[static_cast<std::size_t>(line.wire.cover)], metres / 1000.0,
+                bare / 1000.0, stretches);
+    if (line.wire.cover != diagram::WireCover::parts) return 0;
+    std::size_t all_whole = 0, all_part = 0, all_tracks = 0;
+    for (std::size_t d = 0; d < line.diagrams.size(); ++d) {
+        const auto& dia = line.diagrams[d];
+        if (!dia.made) continue;
+        // By the station's track, "" the throats: its metres and those with no wire.
+        std::map<int, std::pair<double, double>> by_track;
+        for (const auto& e : dia.slice.edges) {
+            auto& t = by_track[e.track];
+            const double lo = std::min(e.from, e.to), hi = std::max(e.from, e.to);
+            t.first += hi - lo;
+            if (const auto it = line.wire.bare.find(e.tdb); it != line.wire.bare.end())
+                for (const auto& r : it->second) t.second += std::max(0.0, std::min(hi, r[1]) - std::max(lo, r[0]));
+        }
+        std::size_t whole = 0, part = 0, tracks = 0;
+        std::string names;
+        for (const auto& [track, m] : by_track) {
+            if (track >= 0) ++tracks;
+            if (m.second < 1.0) continue;
+            const bool all = m.second > m.first - 1.0;
+            if (track >= 0) ++(all ? whole : part);
+            char text[96];
+            std::snprintf(text, sizeof text, all ? ": %.0f m" : ": %.0f m, %.0f of them", m.first, m.second);
+            names += "    " + (track < 0 ? std::string("the throats and the tracks with no number") : dia.slice.tracks[static_cast<std::size_t>(track)].number) + text + "\n";
+        }
+        const auto lines = sg::bare_lines(dia.built, line.wire);
+        double shortest = 1e9;
+        std::string shorts;
+        for (const auto& b : lines) {
+            const double l = std::hypot(b.b.x - b.a.x, b.b.y - b.a.y);
+            shortest = std::min(shortest, l);
+            if (l < 1.0) {
+                char text[96];
+                std::snprintf(text, sizeof text, " %.2f at %.1f,%.1f", l, b.a.x, b.a.y);
+                shorts += text;
+            }
+        }
+        all_whole += whole;
+        all_part += part;
+        all_tracks += tracks;
+        std::printf("  %s: tracks %zu, with no wire %zu, over a part %zu; drawn in %zu lines, the shortest %.2f\n", line.stations.stations[d].name.c_str(), tracks, whole, part,
+                    lines.size(), lines.empty() ? 0.0 : shortest);
+        if (list) {
+            std::printf("%s", names.c_str());
+            if (!shorts.empty()) std::printf("    shorter than a column:%s\n", shorts.c_str());
+        }
+    }
+    std::printf("%s: numbered tracks %zu, with no wire %zu, over a part %zu\n", name.c_str(), all_tracks, all_whole, all_part);
+    return 0;
+}
+
 int invitation_report(core::Vfs& vfs, const std::string& name, InvitationTotals& all, const bool list) {
     namespace sg = signalling;
     using formats::SignalAspect;
@@ -1165,6 +1258,7 @@ int main(int argc, char** argv) {
         else if (a == "--spacing") o.spacing = true;
         else if (a == "--invitation") o.invitation = true;
         else if (a == "--variants") o.variants = true;
+        else if (a == "--wire") o.wire = true;
         else if (a == "--list") o.list = true;
         else if (a == "--no-crossings") o.no_crossings = true;
         else if (a == "--flyovers" && more) o.flyovers = static_cast<std::size_t>(std::atoi(argv[++i]));
@@ -1185,7 +1279,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (o.route.empty() || (!o.stations && !o.all && !o.diamonds && !o.stretches && !o.platforms && !o.spacing && !o.invitation && !o.variants && o.near.empty() && o.station.empty())) {
+    if (o.route.empty() || (!o.stations && !o.all && !o.diamonds && !o.stretches && !o.platforms && !o.spacing && !o.invitation && !o.variants && !o.wire && o.near.empty() && o.station.empty())) {
         usage();
         return 2;
     }
@@ -1223,6 +1317,17 @@ int main(int argc, char** argv) {
         for (const auto& name : routes) failed += variants_report(vfs, name, all, o.list);
         std::printf("every route: %zu routes, stations with variants %zu, ways that are not the main one %zu, buttons %zu, the most %zu at %s\n", all.routes,
                     all.stations, all.ways, all.buttons, all.most, all.most_at.c_str());
+        return failed ? 1 : 0;
+    }
+    if (o.wire) {
+        if (o.route != "*") return wire_report(vfs, o.route, o.list);
+        int failed = 0;
+        std::vector<std::string> routes;
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(o.root / "ROUTES", ec))
+            if (entry.is_directory(ec)) routes.push_back(core::path_text(entry.path().filename()));
+        std::sort(routes.begin(), routes.end());
+        for (const auto& name : routes) failed += wire_report(vfs, name, o.list);
         return failed ? 1 : 0;
     }
     if (o.invitation) {

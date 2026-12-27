@@ -28,6 +28,10 @@ direct, no drop along it (no `FeederPos`); its `Catenary` pieces run from
 the first mast to the last, the rest of the nodes has no wire. The
 `.trk`'s `Electrified` is not needed for it.
 
+The dispatcher's console hatches the tracks with no wire blue on the
+station diagrams, by the same data (`signalling/route_wire.hpp`,
+docs/native-signalling-implementation.md, "The diagram").
+
 ## The line under an engine
 
 `simulation::Electrification::at(node, offset, point, engine)`, in the order

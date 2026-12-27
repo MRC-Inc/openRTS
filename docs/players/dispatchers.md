@@ -70,6 +70,10 @@ themselves on the signals).
 - A route is set by clicking its start and end (or by a directive); a
   refusal is written in the log, and the strip above the diagram shows
   what is in the way.
+- Small white dots «В1», «В2»… by the tracks are the buttons of another
+  way to the same end: press one between the start and the end.
+- Blue strokes along a track: no overhead wire there, an electric engine
+  cannot go.
 - Responsible commands (such as releasing a route by hand) have their own
   window, with a reason and a counter, as on a real console.
 - The "Тренажёр" (trainer) window: pause, speed from ×1 to ×10, faults

@@ -324,7 +324,7 @@ struct Switch {
     bool movable_frog = false;                  // optional, set by the author only: the label reads "N/NС"
 };
 
-struct VariantPoint {                           // a variant button, «В4»: a white dot and its name
+struct VariantPoint {                           // a variant button, «В4»: a small white dot and its name
     std::string name;                           // from В1 within the station
     StationId station; EdgeId edge;             // the piece of track it stands on; no signal, no joint
 };
@@ -693,8 +693,8 @@ what it did.
 
 The table keeps up to three ways between the same two ends
 (`RouteSearch::max_variants`), the main one first. The others are taken by
-**variant buttons**: white dots «В1», «В2»… on the station's diagram
-(`include/openrts/signalling/variants.hpp`).
+**variant buttons**: small white dots «В1», «В2»… beside the tracks of the
+station's diagram (`include/openrts/signalling/variants.hpp`).
 
 **Where they stand.** `place_variants` works them out of the route table
 alone, in `Infrastructure::finish()` after the hash. A server and its
@@ -712,7 +712,23 @@ the buttons that give another way are framed, after a button only the ends
 it leads to are lit; the way is shown before it is set. A button pressed
 after the end changes the way to the same end; a second click on a button
 releases it; Esc drops the pick. Whoever presses no button works as before.
-A click where a lit end's track passes under a button's name is the end's.
+
+**How they are drawn** (the testers, 2026-12-26, with a photo of a real
+console: on the line by a switch the dot read as a signal's lens). The dot
+is about as wide as the track's line and stands beside it, over its own
+piece of track; its name is over the dot. Neither lies on a track, a
+switch, a signal, a name, a joint or the place of a train's plate: where
+that room is taken the button moves along its piece, a little farther off,
+under the line (the name then under the dot) or, when the piece is a few
+pixels between two switches, just past its end along the same straight
+line. The dot is nearer to its own track than to any other; where no such
+place is left, a thin line joins the two. Of the 235 buttons of six
+installed routes nine need that line, and none lies over anything
+(`openrts.content.variant_buttons` counts it on every station). The place
+to click is larger than the drawing: a few pixels round the dot and the
+name are the button's too, but not where a signal, a switch, a train or a
+lit end's track is under the mouse. A button that cannot be pressed takes
+no click.
 
 **Where they work.** Train and shunting routes, the queue, auto working
 (the next route goes by the same way), the reasons shown beforehand and
@@ -1100,6 +1116,38 @@ rule: the head must fit between the joint and the next switch or label.
 RTS mode the lit lenses are those the RTS aspect lights. The object
 panel's «Огни на месте» stays, larger. The screens are drawn so
 (2026-12-14).
+
+The tracks with no overhead wire (a tester, 2026-12-27: a console must
+mark them, «на всей протяжённости пути или участка штриховка синего
+цвета»): short blue strokes aslant along the track's line, over the whole
+of it that has no wire, under the line and out past both its edges, so
+that its own colour (occupied, a route, locked) and the lamps read as
+ever. A switch's gap stays a gap. Where the wire ends half-way along a
+track the strokes end there, by the drawn piece, not by the section. The
+wire is the game's: the route's `.electrodb`, its `Catenary` pieces, the
+same an engine has over it (docs/electrification.md);
+`signalling/route_wire.hpp` reads it when the line is built. Its scraps
+are smoothed over the switches (`shortest_bare`, 60 m): a gap shorter than
+that is no track without a wire, unless it is a whole spur; a wire's end
+of that length at the switch of a bare track is not drawn either. A route
+electrified with no `.electrodb` has its wire everywhere and nothing is
+hatched. On a route with no wire at all every line would be hatched, which
+tells nothing: none is, and the legend under the diagram says it once,
+«вся линия неэлектрифицирована». Elsewhere the legend names the hatching,
+«неэлектрифицированный путь», on the stations that have some.
+
+The consoles get it with the line's texts, from the server and in the
+trainer alike: a station's layout has `wire` («whole», «parts» or «none»)
+and `bare`, the lines to hatch. A console older than this passes over the
+two keys and draws as before, and one whose server is older has no
+hatching and says nothing of the wire, so `console_level` is as it was. A
+layout written by hand may have them too. The graph (ГИД) and its
+mini-diagram have no hatching.
+
+Measured (`openrts-signalling --route <name> --wire`, with `--list` every
+track): Kuban 72 km of 610 with no wire, Pavlovsk 230 of 955, Novokuznetsk
+260 of 1 073; they are depots, yards, industrial sidings and dead ends,
+and no main track is among them.
 
 The stretches (the same dispatcher): a ДСП's console shows no block
 signals; each track of an adjacent stretch shows its approach and
@@ -1744,7 +1792,7 @@ because retrofitting it means finding every place that assumed one screen:
 ![03](images/signalling/03-dsp-route-variant.png)
 3. **A variant route** (03): as on an МПЦ (the dispatcher among the
    testers, 2026-12-14): left click the start, then the variant button
-   («В<n>», a white dot with its name on the track), several if needed,
+   («В<n>», a small white dot by the track, its name over it), several if needed,
    then the end, the right button to confirm; the buttons pressed are
    framed, the path through them is shown beforehand ("Variant routes"
    above). The image still shows the older "through" point with the

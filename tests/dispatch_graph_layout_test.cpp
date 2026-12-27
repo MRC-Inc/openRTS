@@ -38,6 +38,8 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <cfloat>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -895,6 +897,20 @@ void test_variant_buttons() {
     press(g.to_screen({(piece.front().x + piece.back().x) / 2, (piece.front().y + piece.back().y) / 2}));
     check(desk.selected() && desk.selected()->kind == diagram::PickKind::section, "a button not lit: the click is the track's under it");
     desk.perform("desk.drop");
+    dot(b1);
+    check(!pressed(b1), "a button not lit is not pressed by a click on it");
+    desk.perform("desk.drop");
+    // Beside its track, not on it, and small: about the line's own width.
+    for (const auto& name : {b1, b2}) {
+        const ImRect d = g.variant_dots.find(name)->second, letters = g.variant_names.find(name)->second;
+        const float track_y = g.to_screen(button(name)->at.front()).y, end_y = g.to_screen(button(name)->at.back()).y;
+        check(d.GetWidth() <= g.line * 2.0f, name + ": a small dot, " + std::to_string(d.GetWidth()) + " px on a line of " + std::to_string(g.line));
+        check(!d.Overlaps(letters), name + ": the dot is not on its name");
+        if (std::abs(track_y - end_y) < 0.5f) {
+            check(d.Max.y < track_y - g.line / 2 || d.Min.y > track_y + g.line / 2, name + ": the dot is off its track's line");
+            check(std::abs(d.GetCenter().y - track_y) < std::abs(letters.GetCenter().y - track_y) + 0.5f, name + ": the dot is the nearer to the track of the two");
+        }
+    }
 
     // No button: the main way, by the same clicks as before.
     signal("Н");
@@ -921,6 +937,26 @@ void test_variant_buttons() {
     check(stands(second) && !stands(main), "the second way is set");
     check(!desk.console.queue.empty() && desk.console.queue.front().route == "Н → IIП через " + b1, "the queue's row names it");
     clear();
+
+    // The place to click is larger than the drawing: a few pixels off it is the button's too, and a signal
+    // and a switch keep the clicks that are theirs.
+    signal("Н");
+    {
+        draw(2);
+        const ImRect box = g.variant_boxes.find(b1)->second;
+        press({box.Min.x - 3.0f, box.GetCenter().y});
+        check(pressed(b1), "a click a little off the button presses it");
+        press({box.Max.x + 3.0f, box.GetCenter().y});
+        check(!pressed(b1), "and on its other side lets it go");
+        const auto signals = g.signal_boxes; // each frame makes them anew
+        check(!signals.empty(), "the station has signals drawn");
+        for (const auto& [name, at] : signals) {
+            io.AddMousePosEvent(std::floor(at.GetCenter().x), std::floor(at.GetCenter().y));
+            draw(2);
+            check(!desk.console.interaction.hovered || desk.console.interaction.hovered->kind != diagram::PickKind::variant, "signal " + name + " keeps the clicks on it");
+        }
+    }
+    desk.perform("desk.drop");
 
     // A second press lets the button go; with the end picked it takes the other way there.
     signal("Н");
@@ -1024,8 +1060,9 @@ void test_variant_buttons() {
 
 #ifdef OPENRTS_WITH_ROUTES
 // The variant buttons of a route's stations as their consoles draw them (at the unit a station's labels
-// have their room at): each has its place, and its name keeps off the signals, the switches' numbers and
-// the other buttons.
+// have their room at): each has its place beside its own track (a tester 2026-12-26: a dot on the line, by a
+// switch, read as a signal's lens), and neither the dot nor the name lies over a track, a signal, a
+// switch, another name or another button.
 void variant_names_on(const std::filesystem::path& root, const std::string& route) {
     namespace core = openrts::core;
     core::Vfs vfs;
@@ -1049,8 +1086,10 @@ void variant_names_on(const std::filesystem::path& root, const std::string& rout
     check(line.ok(), route + ": the consoles' line reads: " + line.error);
     if (!line.ok()) return;
     const auto& in = *line.line->infra;
-    std::size_t buttons = 0, over = 0, undrawn = 0;
+    std::size_t buttons = 0, undrawn = 0, under = 0, joined = 0, astray = 0;
+    std::size_t dots_over = 0, names_over = 0; // over a track, a signal, a switch, a name or a button
     std::string where;
+    float farthest = 0.0f, slowest = 0.0f, without = 0.0f;
     for (std::size_t s = 0; s < in.stations.size(); ++s) {
         const auto& view = line.line->stations[s];
         diagram::LiveState state;
@@ -1068,9 +1107,34 @@ void variant_names_on(const std::filesystem::path& root, const std::string& rout
         const ImVec2 size{static_cast<float>(box[2] - box[0]) * options.xscale * unit, static_cast<float>(box[3] - box[1]) * options.yscale * unit};
         ImGui::NewFrame();
         ImGui::Begin("variants");
+        {
+            // Once before, so that the letters are in the fonts' texture; without the buttons, to compare.
+            diagram::LiveState bare_state;
+            (void)diagram::draw(ImGui::GetWindowDrawList(), ImRect{{0.0f, 0.0f}, size}, view.layout, state, options);
+            const auto from = std::chrono::steady_clock::now();
+            (void)diagram::draw(ImGui::GetWindowDrawList(), ImRect{{0.0f, 0.0f}, size}, view.layout, bare_state, options);
+            without = std::max(without, std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - from).count());
+        }
+        const auto began = std::chrono::steady_clock::now();
         const auto g = diagram::draw(ImGui::GetWindowDrawList(), ImRect{{0.0f, 0.0f}, size}, view.layout, state, options);
+        slowest = std::max(slowest, std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count());
         ImGui::End();
         ImGui::Render();
+        // How far a point is from a drawn line.
+        const auto off = [](const ImVec2 p, const ImVec2 a, const ImVec2 b) {
+            const float dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+            const float t = l2 > 0.0f ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0.0f, 1.0f) : 0.0f;
+            return std::hypot(a.x + dx * t - p.x, a.y + dy * t - p.y);
+        };
+        const auto on_track = [&](const ImRect& r) { // a point of every few pixels of the box within the line's half width
+            for (const auto& piece : view.layout.pieces) {
+                const ImVec2 a = g.to_screen(piece.a), b = g.to_screen(piece.b);
+                for (float x = r.Min.x; x <= r.Max.x; x += 1.0f)
+                    for (float y = r.Min.y; y <= r.Max.y; y += 1.0f)
+                        if (off({x, y}, a, b) < g.line / 2) return true;
+            }
+            return false;
+        };
         for (const auto& v : state.variants) {
             ++buttons;
             const auto it = g.variant_names.find(v.name);
@@ -1078,21 +1142,67 @@ void variant_names_on(const std::filesystem::path& root, const std::string& rout
                 ++undrawn;
                 continue;
             }
-            const ImRect mine = it->second;
-            bool clash = false;
-            for (const auto* boxes : {&g.signal_boxes, &g.switch_boxes, &g.variant_names})
-                for (const auto& [name, other] : *boxes) {
-                    if (boxes == &g.variant_names && name == v.name) continue;
-                    if (!mine.Overlaps(other)) continue;
-                    clash = true;
-                    where += " " + in.stations[s].name + ":" + v.name + "/" + name;
+            const ImRect name = it->second, dot = g.variant_dots.find(v.name)->second;
+            const auto over = [&](const ImRect& mine) -> std::string {
+                if (on_track(mine)) return "a track";
+                for (const auto& b : g.names)
+                    if (mine.Overlaps(b)) return "a name or a signal";
+                for (const auto& w : view.layout.switches)
+                    if (const auto p = g.to_screen(w.at); mine.Overlaps({{p.x - g.line * 1.7f, p.y - g.line * 1.7f}, {p.x + g.line * 1.7f, p.y + g.line * 1.7f}})) return "switch " + w.number;
+                for (const auto* boxes : {&g.variant_names, &g.variant_dots})
+                    for (const auto& [other, b] : *boxes)
+                        if (other != v.name && mine.Overlaps(b)) return other;
+                return {};
+            };
+            if (const auto what = over(dot); !what.empty()) {
+                ++dots_over;
+                where += " " + in.stations[s].name + ":" + v.name + "'s dot/" + what;
+            }
+            if (const auto what = over(name); !what.empty()) {
+                ++names_over;
+                where += " " + in.stations[s].name + ":" + v.name + "/" + what;
+            }
+            // Its own track is the nearest one: the piece it is on, or the straight line that goes on from it.
+            const ImVec2 c = dot.GetCenter();
+            float own = FLT_MAX, any = FLT_MAX;
+            ImVec2 foot{};
+            for (std::size_t i = 1; i < v.at.size(); ++i) {
+                const ImVec2 a = g.to_screen(v.at[i - 1]), b = g.to_screen(v.at[i]);
+                const float dx = b.x - a.x, dy = b.y - a.y, l = std::max(1e-3f, std::hypot(dx, dy));
+                const float straight = std::abs((c.x - a.x) * dy - (c.y - a.y) * dx) / l;
+                const float along = ((c.x - a.x) * dx + (c.y - a.y) * dy) / l;
+                const float past = std::max(0.0f, std::max(-along, along - l));
+                if (past > g.unit * 2.3f || straight >= own) continue;
+                own = straight;
+                foot = {a.x + dx / l * along, a.y + dy / l * along};
+            }
+            for (const auto& piece : view.layout.pieces) any = std::min(any, off(c, g.to_screen(piece.a), g.to_screen(piece.b)));
+            farthest = std::max(farthest, own / g.line);
+            const auto leader = g.variant_leaders.find(v.name);
+            if (leader != g.variant_leaders.end()) {
+                // Joined by a thin line then, which begins at its own track and crosses no other.
+                ++joined;
+                const auto [from, to] = leader->second;
+                for (float t = 0.3f; t <= 1.0f; t += 0.05f) {
+                    const ImVec2 p{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t};
+                    if (!on_track({p, p})) continue;
+                    ++astray;
+                    where += " " + in.stations[s].name + ":" + v.name + "'s line crosses a track";
+                    break;
                 }
-            if (clash) ++over;
+            } else if (any < own - 0.5f) {
+                ++astray;
+                where += " " + in.stations[s].name + ":" + v.name + " nearer to another track";
+            }
+            if (c.y > foot.y + 0.5f) ++under;
         }
     }
-    std::cout << "variant buttons: " << route << ": " << buttons << " on the diagrams, " << over << " touch another name" << where << '\n';
+    std::cout << "variant buttons: " << route << ": " << buttons << " on the diagrams (" << under << " under their track, " << joined << " joined to it by a line); dots over something " << dots_over << ", names " << names_over
+              << ", nearer to another track " << astray << "; the farthest " << farthest << " lines' widths off its own; a station drawn in " << slowest << " ms at most, without them " << without << where << '\n';
     check(undrawn == 0, route + ": every button has its place on the diagram (" + std::to_string(undrawn) + " have none)");
-    check(over * 20 <= buttons, route + ": the buttons' names keep off the others (" + std::to_string(over) + " of " + std::to_string(buttons) + " do not:" + where + ")");
+    check(dots_over == 0, route + ": no dot lies over a track, a signal, a switch or a name (" + std::to_string(dots_over) + ":" + where + ")");
+    check(names_over * 100 <= buttons, route + ": the buttons' names keep off them too (" + std::to_string(names_over) + " of " + std::to_string(buttons) + " do not:" + where + ")");
+    check(astray == 0, route + ": each dot is nearest to its own track (" + std::to_string(astray) + " are not:" + where + ")");
 }
 #endif
 
@@ -1112,7 +1222,7 @@ int main(int argc, char** argv) {
 
 #ifdef OPENRTS_WITH_ROUTES
     if (argc > 1) { // a game folder: its routes' stations
-        for (const char* route : {"Kuban_RTS", "Novokuznetsk", "Kievskij_hod_RTS"}) variant_names_on(openrts::core::utf8_path(argv[1]), route);
+        for (const char* route : {"Kuban_RTS", "Pavlovsk_RTS", "Novokuznetsk", "Kievskij_hod_RTS", "Chernyshevsk_RTS", "Stepy_Priazovya"}) variant_names_on(openrts::core::utf8_path(argv[1]), route);
         ImGui::DestroyContext();
         return failures == 0 ? 0 : 1;
     }

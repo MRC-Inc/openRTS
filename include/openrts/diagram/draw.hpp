@@ -106,9 +106,9 @@ struct StretchControl {
     bool changing = false;
 };
 
-// A variant button («В4», signalling/variants.hpp): a white dot with its name on the piece of track its
-// ways run over. One that is not open is not under the mouse: a click there is the track's, as if it were
-// not drawn.
+// A variant button («В4», signalling/variants.hpp): a small white dot with its name beside the piece of
+// track its ways run over. One that is not open is not under the mouse: a click there is the track's, as if
+// it were not drawn.
 struct VariantDot {
     std::string name;
     std::vector<Point> at; // that piece as the diagram draws it, end to end
@@ -198,7 +198,10 @@ struct Geometry {
     std::map<std::string, ImRect, std::less<>> switch_boxes;
     std::map<std::string, ImRect, std::less<>> train_boxes;
     std::map<std::string, ImRect, std::less<>> variant_boxes; // the dot with its name
-    std::map<std::string, ImRect, std::less<>> variant_names; // the names alone, without the dots
+    std::map<std::string, ImRect, std::less<>> variant_names; // the letters alone, without the dots
+    std::map<std::string, ImRect, std::less<>> variant_dots;  // the dots alone
+    std::map<std::string, std::array<ImVec2, 2>, std::less<>> variant_leaders; // from the track to a dot that needs it
+    std::vector<ImRect> names; // the other names on the diagram and the signals, as drawn: what the buttons keep off
     [[nodiscard]] ImVec2 to_screen(Point p) const noexcept {
         return {origin.x + static_cast<float>(p.x) * unit, origin.y - static_cast<float>(p.y) * unit_y};
     }

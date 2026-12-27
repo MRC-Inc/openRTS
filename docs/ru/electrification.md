@@ -31,6 +31,10 @@
 последней, на остальных узлах провода нет. `Electrified` в `.trk` для
 этого не нужен.
 
+Пульт диспетчера по этим же данным штрихует синим пути без провода на
+схемах станций (`signalling/route_wire.hpp`,
+docs/ru/native-signalling-implementation.md, «Схема»).
+
 ## Линия под локомотивом
 
 `simulation::Electrification::at(node, offset, point, engine)`, в том

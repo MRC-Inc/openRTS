@@ -1513,11 +1513,12 @@ SignallingRouteHost::~SignallingRouteHost() {
 std::unique_ptr<SignallingRouteHost> SignallingRouteHost::start(GameServer& game, simulation::TrackNetwork& network, simulation::SignalSystem* signals,
                                                                const formats::RouteDatabase& database, const std::string& route,
                                                                const std::filesystem::path& data, std::string& error,
-                                                               std::vector<std::string>& lines) {
+                                                               std::vector<std::string>& lines, const simulation::Electrification* wire) {
     const auto began = std::chrono::steady_clock::now();
     // With the route's sigcfg: a white lens the heads' type names do not say is added to the signal's
     // letters (the invitation is asked only where the mast has one, rules 16).
-    auto built = sg::build_route_line(network, database, {}, {}, signals ? &signals->config() : nullptr);
+    // With its electrification: the consoles hatch the tracks that have no wire.
+    auto built = sg::build_route_line(network, database, {}, {}, signals ? &signals->config() : nullptr, wire);
     if (!built.ok()) {
         error = trf("the interlocking on the route: %s", built.error.c_str());
         return nullptr;

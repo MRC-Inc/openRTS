@@ -1474,10 +1474,12 @@ void legend_symbol(ImDrawList* list, const LegendItem& item, const ImRect& box, 
         countdown_at(list, {(x0 + x1) / 2, cy}, 8.0f, 0.7f, item.colours.empty() ? diagram::colour("release") : col, window);
     } else if (k == "callout") {
         number_mark(list, (x0 + x1) / 2, cy, 1, 9.0f);
-    } else if (k == "variant") { // a variant button: a white dot on the track
+    } else if (k == "variant") { // a variant button: a white dot over the track
+        list->AddLine({x0, y1 - 3}, {x1, y1 - 3}, track, lw);
+        list->AddCircleFilled({(x0 + x1) / 2, y1 - 12}, 3.0f, col, 16);
+    } else if (k == "bare") { // a track with no overhead wire: the diagram's strokes under its line
+        for (float x = x0 + 4; x < x1; x += 8) list->AddLine({x - 3.1f, cy + 5.6f}, {x + 3.1f, cy - 5.6f}, col, 1.6f);
         list->AddLine({x0, cy}, {x1, cy}, track, lw);
-        list->AddCircleFilled({(x0 + x1) / 2, cy}, 6.5f, window, 20);
-        list->AddCircleFilled({(x0 + x1) / 2, cy}, 5.0f, col, 20);
     } else if (k == "diamond") { // a switch shared by two areas of control
         const ImVec2 c{(x0 + x1) / 2, cy};
         list->AddQuadFilled({c.x, c.y - 7}, {c.x + 7, c.y}, {c.x, c.y + 7}, {c.x - 7, c.y}, col);
