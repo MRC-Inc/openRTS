@@ -142,4 +142,40 @@ Way way_over(const Infrastructure& in, const RouteBinding& binding, const std::s
     return w;
 }
 
+std::vector<RouteId> standing_over(const Infrastructure& in, const Way& way, const std::span<const RouteId> standing) {
+    std::vector<RouteId> out;
+    const auto n = way.edges.size();
+    if (way.broken || n == 0) return out;
+    const auto near_node = [&](const std::size_t i) { return way.dirs[i] > 0 ? in.edges[way.edges[i]].a : in.edges[way.edges[i]].b; };
+    for (std::size_t i = 0; i < n;) {
+        // The route that goes farthest along the way from here: from its beginning, but the way's own
+        // beginning may lie inside it (a point of the route database past the signal's joint).
+        RouteId best = RouteId::none;
+        std::size_t length = 0;
+        for (const auto id : standing) {
+            const auto& r = in.at(id);
+            if (r.dir != way.dirs[i]) continue;
+            const auto at = static_cast<std::size_t>(std::find(r.path.begin(), r.path.end(), way.edges[i]) - r.path.begin());
+            if (at == r.path.size() || (at != 0 && i != 0)) continue;
+            std::size_t k = 0;
+            while (at + k < r.path.size() && i + k < n && r.path[at + k] == way.edges[i + k]) ++k;
+            if (at + k < r.path.size() && i + k < n) continue; // the way leaves it
+            if (k > length) {
+                best = id;
+                length = k;
+            }
+        }
+        if (best != RouteId::none) {
+            // Joined at a switch, not at a signal: what is before that switch is not set.
+            if (i != 0 && in.nodes[near_node(i)].sw != SwitchId::none) return {};
+            out.push_back(best);
+            i += length;
+            continue;
+        }
+        if (i != 0 && (in.nodes[near_node(i)].sw != SwitchId::none || starts_routes(in, in.signal_at(near_node(i), way.dirs[i])))) return {};
+        ++i;
+    }
+    return out;
+}
+
 } // namespace openrts::signalling

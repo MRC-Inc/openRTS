@@ -58,6 +58,7 @@
 #include <openrts/ui/cargo_text.hpp>
 #include <openrts/ui/fonts.hpp>
 #include <openrts/ui/layout.hpp>
+#include <openrts/ui/station_route_text.hpp>
 #include <openrts/ui/weather_controls.hpp>
 #include <openrts/ui/text.hpp>
 
@@ -586,8 +587,8 @@ public:
             ImGui::SetNextWindowDockID(beside->DockId, ImGuiCond_FirstUseEver);
         panel(tr("Train points"), "spawn", [&] { spawn_tab(); });
         panel(tr("Time and weather"), "clock", [&] { clock_tab(); });
-        // OPENRTS_SERVER_TAB=power|mods|clock|spawn (automated captures): that panel
-        // shown first (the line on the map; the mods' settings open).
+        // OPENRTS_SERVER_TAB=power|mods|clock|spawn|routes (automated captures): that panel
+        // shown first (the line on the map; the mods' settings open; routes:<train's id>: it picked).
         static const std::string first_tab = [] {
             const char* tab = std::getenv("OPENRTS_SERVER_TAB");
             return std::string(tab ? tab : "");
@@ -605,6 +606,10 @@ public:
             show_tab("log");
         }
         if (frames_ == 1 && (first_tab == "power" || first_tab == "mods" || first_tab == "clock" || first_tab == "spawn")) show_tab(first_tab);
+        if (first_tab.rfind("routes", 0) == 0) {
+            if (frames_ == 1) show_tab("routes");
+            if (selected_train_ == 0 && first_tab.size() > 7) selected_train_ = static_cast<std::uint32_t>(std::atoi(first_tab.c_str() + 7));
+        }
         const std::string map_name = std::string(tr("Map")) + "###map";
         if (ImGui::Begin(map_name.c_str(), nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse)) {
             map_layers_bar();
@@ -2545,11 +2550,26 @@ private:
             }
         }
         if (const auto from = game.next_from(selected_train_, flip_)) {
-            current_at_ = from->at;
-            current_rear_first_ = from->rear_first;
-            behind_ = from->behind;
+            // Those that stand set already ahead of it (from the АРМ, on a map): looked at again once a
+            // second, the interlocking sets and releases them by itself.
+            char place[96];
+            std::snprintf(place, sizeof place, "%s %u %.1f %d", key.c_str(), from->at.node, from->at.offset, from->at.forward ? 1 : 0);
+            if (const double now = ImGui::GetTime(); standing_key_ != place || now - standing_at_ >= 1.0) {
+                standing_key_ = place;
+                standing_at_ = now;
+                standing_ = game.standing_chain(selected_train_, *from);
+                avail_key_.clear();
+            }
+            const auto& place_from = go_on() ? standing_.end : *from;
+            current_at_ = place_from.at;
+            current_rear_first_ = place_from.rear_first;
+            behind_ = place_from.behind;
+        } else {
+            standing_ = {};
         }
-        if (last) {
+        if (go_on()) {
+            current_text_ = trf("From the end of %s", station_routes.routes()[standing_.routes.back().route].data->name.c_str());
+        } else if (last) {
             current_text_ = flip_ ? trf("From the end of %s, back (it reverses there)", last->name.c_str()) : trf("From the end of %s", last->name.c_str());
         } else {
             current_text_ = flip_ ? tr("From the train's rear (it goes rear first)") : tr("From the train's head");
@@ -2569,8 +2589,15 @@ private:
                 return (r.data->flags & route_flag::main_track) ? 0 : 1;
             };
             std::stable_sort(avail_.begin(), avail_.end(), [&](const auto& a, const auto& b) { return rank(a) < rank(b); });
+            avail_standing_.clear();
+            for (const auto& c : avail_) {
+                const auto* leg = station_routes.leg_of(station_routes.routes()[c.route], c.reverse);
+                avail_standing_.push_back(leg ? game.route_stands(selected_train_, *leg) : GameServer::StandsBy::nobody);
+            }
         }
     }
+    // The list goes on from the end of the routes standing set already ahead of the train.
+    [[nodiscard]] bool go_on() const { return from_standing_ && !standing_.routes.empty(); }
 
     // A station route's line in the list: its station and name, from its
     // end, onto a platform track and its length, how far its start is.
@@ -2588,20 +2615,47 @@ private:
         return label;
     }
 
+    // How many of the routes standing set already go before the one picked: all of them when it is
+    // offered from their end (one of any station's list is queued alone).
+    [[nodiscard]] std::size_t standing_before() const {
+        if (!go_on() || !picked_) return 0;
+        const bool offered = std::any_of(avail_.begin(), avail_.end(), [&](const auto& c) { return *picked_ == RouteChoice{c.route, c.reverse}; });
+        return offered ? standing_.routes.size() : 0;
+    }
     void add_picked() {
-        if (!picked_ || !selected_train_) return;
+        if (picked_) queue_routes(standing_before(), true);
+    }
+    // Queued for the train: the first `standing` of the routes set already ahead of it, then the one
+    // picked; the last holds the next one if asked.
+    void queue_routes(const std::size_t standing, const bool picked) {
+        if (!selected_train_) return;
         auto& game = s_.game();
-        const auto& r = s_.route().station_routes().routes()[picked_->route];
+        const auto& routes = s_.route().station_routes().routes();
+        std::vector<GameServer::SegmentRequest> asked;
+        const auto add = [&](const std::size_t route, const bool reverse) {
+            asked.push_back({.train = selected_train_,
+                             .route = routes[route].data->id,
+                             .reverse = reverse,
+                             .reversed = current_rear_first_,
+                             .priority = static_cast<std::uint32_t>(priority_)});
+        };
+        std::string name;
+        for (std::size_t k = 0; k < standing && k < standing_.routes.size(); ++k) {
+            add(standing_.routes[k].route, standing_.routes[k].reverse);
+            name = routes[standing_.routes[k].route].data->name;
+        }
+        if (picked && picked_) {
+            add(picked_->route, picked_->reverse);
+            name = routes[picked_->route].data->name;
+        }
+        if (asked.empty()) return;
+        asked.back().hold = hold_;
         std::string error;
-        const auto made = game.add_segment({.train = selected_train_,
-                                            .route = r.data->id,
-                                            .reverse = picked_->reverse,
-                                            .hold = hold_,
-                                            .reversed = current_rear_first_,
-                                            .priority = static_cast<std::uint32_t>(priority_)},
-                                           error);
-        report(made.has_value(), trf("segment %u queued: %s", made.value_or(0), r.data->name.c_str()), error);
+        const auto made = game.add_segments(asked, error);
+        report(made.has_value(), trf("segment %u queued: %s", made.value_or(0), name.c_str()), error);
         if (made) picked_.reset();
+        queued_at_ = ImGui::GetTime();
+        standing_key_.clear();
     }
 
     // A route picked in a list: the map shows all of it and where the
@@ -2675,12 +2729,42 @@ private:
                 flip_by_hand_ = true;
                 picked_.reset();
             }
+            if (!standing_.routes.empty() && ui::wrapped_checkbox(tr("Go on from the routes set already"), &from_standing_)) picked_.reset();
             ImGui::TextDisabled("%s", tr("green: main track; lilac: onto a wrong track; [П] a platform, then the track's length"));
+            if (!standing_.routes.empty()) ImGui::TextDisabled("%s", tr("blue: set already, a click gives it to the train"));
+            // The second click of a double one: the list under it is another by then.
+            const bool quiet = ImGui::GetTime() - queued_at_ < 0.6;
             if (!current_at_) {
                 ImGui::TextDisabled("%s", tr("the train is not on the server's track"));
             } else if (ImGui::BeginListBox("##available", ImVec2(-1.0f, 190.0f))) {
+                const auto standing_row = [&](const RouteChoice& here, const GameServer::StandsBy by, const std::string& id) {
+                    const auto& r = station_routes.routes()[here.route];
+                    const auto label = r.data->station + ": " + r.data->name + (here.reverse ? tr(" (from its end)") : "");
+                    const bool clicked = ui::standing_route_row(label.c_str(), ui::standing_route_words(static_cast<unsigned>(by)), id.c_str(), picked_ == here);
+                    if (ImGui::IsItemHovered()) hovered_ = here;
+                    return clicked && !quiet;
+                };
+                std::size_t taken = 0; // of the routes standing set already, by a click on the last of them
+                for (std::size_t k = 0; go_on() && k < standing_.routes.size(); ++k) {
+                    const auto& s = standing_.routes[k];
+                    if (standing_row({s.route, s.reverse}, s.by, "chain" + std::to_string(k))) taken = k + 1;
+                }
                 if (avail_.empty()) ImGui::TextDisabled("%s", tr("none from here this way"));
-                for (const auto& choice : avail_) {
+                for (std::size_t n = 0; n < avail_.size(); ++n) {
+                    const auto& choice = avail_[n];
+                    if (n < avail_standing_.size() && avail_standing_[n] != GameServer::StandsBy::nobody) {
+                        // The first one ahead of the train: a click gives it to it. Another (behind another
+                        // train): as any route.
+                        const RouteChoice here{choice.route, choice.reverse};
+                        if (!standing_row(here, avail_standing_[n], "avail" + std::to_string(choice.route) + (choice.reverse ? "r" : ""))) continue;
+                        if (!go_on() && !standing_.routes.empty() && here == RouteChoice{standing_.routes.front().route, standing_.routes.front().reverse}) {
+                            taken = 1;
+                        } else {
+                            pick_route(here);
+                            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) add_picked();
+                        }
+                        continue;
+                    }
                     const auto& r = station_routes.routes()[choice.route];
                     const auto last_point = choice.reverse ? r.start : r.end;
                     const bool wrong = last_point && (station_routes.points()[*last_point].data->flags & point_flag::wrong_way);
@@ -2689,7 +2773,7 @@ private:
                     if (wrong) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.8f, 0.55f, 1.0f, 1.0f));
                     else if (main) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.95f, 0.45f, 1.0f));
                     const auto label = route_label(r, choice.reverse, choice.distance) + "##avail" + std::to_string(choice.route) + (choice.reverse ? "r" : "");
-                    if (ImGui::Selectable(label.c_str(), picked_ == here, ImGuiSelectableFlags_AllowDoubleClick)) {
+                    if (ImGui::Selectable(label.c_str(), picked_ == here, ImGuiSelectableFlags_AllowDoubleClick) && !quiet) {
                         pick_route(here);
                         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) add_picked();
                     }
@@ -2697,6 +2781,7 @@ private:
                     if (wrong || main) ImGui::PopStyleColor();
                 }
                 ImGui::EndListBox();
+                if (taken != 0) queue_routes(taken, false);
             }
         } else {
             ImGui::TextDisabled("%s", tr("pick a train here, in Trains or on the map"));
@@ -2707,8 +2792,11 @@ private:
         ImGui::InputInt(tr("priority"), &priority_);
         priority_ = (std::max)(priority_, 0);
         ImGui::BeginDisabled(!picked_ || !selected_train_);
-        const auto set_label = picked_ ? trf("Set: %s", station_routes.routes()[picked_->route].data->name.c_str()) : std::string(tr("Set the route picked"));
-        if (ImGui::Button(set_label.c_str())) add_picked();
+        const auto before = standing_before();
+        const auto set_label = !picked_   ? std::string(tr("Set the route picked"))
+                               : before ? trf("Set: %s (and those set before it: %zu)", station_routes.routes()[picked_->route].data->name.c_str(), before)
+                                        : trf("Set: %s", station_routes.routes()[picked_->route].data->name.c_str());
+        if (ui::wrapped_button((set_label + "##set_route").c_str())) add_picked();
         ImGui::EndDisabled();
         if (!picked_) ImGui::TextDisabled("%s", tr("pick a route in the list (the map shows it; a double click sets it)"));
         // Any route of a station, wherever the train is (a check then decides).
@@ -3648,6 +3736,12 @@ private:
     std::string flip_key_, avail_key_, ways_key_;
     std::map<std::pair<std::size_t, bool>, std::optional<simulation::RouteLeg>> ways_;
     std::vector<StationRoutes::Choice> avail_;
+    std::vector<GameServer::StandsBy> avail_standing_; // by avail_: whose route it stands set by already
+    // The routes standing set already ahead of the train, one after another; the list from their end.
+    GameServer::StandingChain standing_;
+    std::string standing_key_;
+    double standing_at_ = -10.0, queued_at_ = -10.0; // ImGui time
+    bool from_standing_ = true;
     std::optional<simulation::TrackLocation> current_at_;
     bool current_rear_first_ = false;
     double behind_ = 0.0;

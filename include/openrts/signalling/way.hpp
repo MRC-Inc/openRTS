@@ -53,4 +53,11 @@ struct Way {
 [[nodiscard]] Way way_over(const Infrastructure& in, const RouteBinding& binding, std::span<const WaySpan> spans, RouteKind kind,
                            bool from_signal, std::span<const RouteId> standing = {});
 
+// The routes of `standing` a way runs over, in its order, when the whole of it stands set by them
+// already: every station's signal it passes and every switch on it lies in one of them, run its way
+// (plain track before the first, past the last and between two of them needs none). Empty: some of
+// it is not set. Whatever the way's own route of the table is: a dispatcher's may go on past the
+// way's end.
+[[nodiscard]] std::vector<RouteId> standing_over(const Infrastructure& in, const Way& way, std::span<const RouteId> standing);
+
 } // namespace openrts::signalling

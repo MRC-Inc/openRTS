@@ -1289,6 +1289,23 @@ void test_way() {
     const auto f = sg::way_over(in, built.binding, back, sg::RouteKind::train, false);
     check(!f.dirs.empty() && f.dirs.front() == -1 && (f.no_route == in.signal("А:Ч3") || (!f.steps.empty() && in.at(f.steps[0].route).start == in.signal("А:Ч3"))),
           "way: run the even way, it is Ч3 that starts its route: " + names(f));
+    // Which of these ways stand set by the routes locked now (standing_over), whoever set them.
+    using Ids = std::vector<sg::RouteId>;
+    const auto over = [&](const sg::Way& w, const Ids& standing) { return sg::standing_over(in, w, standing); };
+    const auto reception = in.route("А:Н-3П");
+    check(over(a, {reception}) == Ids{reception}, "standing: from the stretch onto track 3 with Н → 3П set");
+    check(over(a, {}).empty() && over(d, {}).empty(), "standing: nothing set, nothing stands");
+    check(over(c, {reception}) == Ids{reception} && over(d, {reception}) == Ids{reception}, "standing: a way that begins at the signal, or past it in the throat, the same");
+    check(over(a, {in.route("А:Н-IП")}).empty(), "standing: a route from the same signal onto another track is not this way's");
+    if (chain) {
+        const Ids all{b.steps[0].route, b.steps[1].route, b.steps[2].route};
+        check(over(b, {all[2], all[0], all[1]}) == all, "standing: a way through two stations over its three routes, in the way's order");
+        check(over(b, {all[0], all[1]}).empty() && over(b, {all[0], all[2]}).empty() && over(b, {all[1], all[2]}).empty(), "standing: one of the three missing, the way does not stand");
+        // Shorter than what is set: up to the middle of track 3, the reception set.
+        const Spans half{{tdb(l.p_in), 1500, 2300}, {tdb(l.p_13), 0, 200}, {tdb(l.p_3), 0, 400}};
+        check(over(sg::way_over(in, built.binding, half, sg::RouteKind::train, false), all) == Ids{reception}, "standing: a way that ends inside the route");
+    }
+    check(over(f, {reception}).empty(), "standing: run the other way, the reception is not its route");
     // Off the line's track.
     const Spans off{{999999, 0, 50}};
     check(!sg::way_over(in, built.binding, off, sg::RouteKind::train, false).on_line(), "way: a way off the graph is not the interlocking's");

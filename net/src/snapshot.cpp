@@ -2230,6 +2230,32 @@ std::optional<ConsoleNextAsk> decode_console_next_ask(const ByteView body) {
     return ask;
 }
 
+namespace {
+// A route of a console_next_reply, of a console_standing.
+void write_route_choice(WireWriter& w, const ConsoleRouteChoice& c) {
+    w.u32(c.route);
+    w.u8(static_cast<std::uint8_t>((c.reverse ? 1 : 0) | (c.main_track ? 2 : 0) | (c.wrong_way ? 4 : 0) | (c.platform ? 8 : 0)));
+    w.f32(c.track_length);
+    w.f32(c.distance);
+    w.text_u32(c.station);
+    w.text_u32(c.name);
+}
+ConsoleRouteChoice read_route_choice(WireReader& r) {
+    ConsoleRouteChoice c;
+    c.route = r.u32();
+    const auto f = r.u8();
+    c.reverse = (f & 1) != 0;
+    c.main_track = (f & 2) != 0;
+    c.wrong_way = (f & 4) != 0;
+    c.platform = (f & 8) != 0;
+    c.track_length = r.f32();
+    c.distance = r.f32();
+    c.station = r.text_u32();
+    c.name = r.text_u32();
+    return c;
+}
+} // namespace
+
 Bytes encode_console_next(const ConsoleNext& n) {
     WireWriter w;
     w.u32(n.train);
@@ -2237,14 +2263,7 @@ Bytes encode_console_next(const ConsoleNext& n) {
     w.u32(n.after);
     w.text_u32(n.after_name);
     w.u32(static_cast<std::uint32_t>(n.routes.size()));
-    for (const auto& c : n.routes) {
-        w.u32(c.route);
-        w.u8(static_cast<std::uint8_t>((c.reverse ? 1 : 0) | (c.main_track ? 2 : 0) | (c.wrong_way ? 4 : 0) | (c.platform ? 8 : 0)));
-        w.f32(c.track_length);
-        w.f32(c.distance);
-        w.text_u32(c.station);
-        w.text_u32(c.name);
-    }
+    for (const auto& c : n.routes) write_route_choice(w, c);
     return w.take();
 }
 
@@ -2259,23 +2278,69 @@ std::optional<ConsoleNext> decode_console_next(const ByteView body) {
         n.after = r.u32();
         n.after_name = r.text_u32();
         const auto count = r.u32();
-        for (std::uint32_t i = 0; i < count && r.ok() && i < 65536; ++i) {
-            ConsoleRouteChoice c;
-            c.route = r.u32();
-            const auto f = r.u8();
-            c.reverse = (f & 1) != 0;
-            c.main_track = (f & 2) != 0;
-            c.wrong_way = (f & 4) != 0;
-            c.platform = (f & 8) != 0;
-            c.track_length = r.f32();
-            c.distance = r.f32();
-            c.station = r.text_u32();
-            c.name = r.text_u32();
-            n.routes.push_back(std::move(c));
-        }
+        for (std::uint32_t i = 0; i < count && r.ok() && i < 65536; ++i) n.routes.push_back(read_route_choice(r));
     });
     if (!ok) return std::nullopt;
     return n;
+}
+
+Bytes encode_console_standing(const ConsoleNext& n) {
+    const auto marked = std::count_if(n.routes.begin(), n.routes.end(), [](const ConsoleRouteChoice& c) { return c.standing != 0; });
+    if (marked == 0 && n.chain.empty()) return {};
+    WireWriter w;
+    w.u32(n.train);
+    w.u8(n.back ? 1 : 0);
+    w.u32(static_cast<std::uint32_t>(marked));
+    for (const auto& c : n.routes) {
+        if (c.standing == 0) continue;
+        w.u32(c.route);
+        w.u8(c.reverse ? 1 : 0);
+        w.u8(c.standing);
+    }
+    for (const auto* list : {&n.chain, &n.onward}) {
+        w.u32(static_cast<std::uint32_t>(list->size()));
+        for (const auto& c : *list) {
+            write_route_choice(w, c);
+            w.u8(c.standing);
+        }
+    }
+    return w.take();
+}
+
+std::optional<ConsoleNext> decode_console_standing(const ByteView body) {
+    ConsoleNext n;
+    const bool ok = parse_body(body, [&](WireReader& r) {
+        n.train = r.u32();
+        n.back = r.u8() != 0;
+        const auto marks = r.u32();
+        for (std::uint32_t i = 0; i < marks && r.ok() && i < 65536; ++i) {
+            ConsoleRouteChoice c;
+            c.route = r.u32();
+            c.reverse = r.u8() != 0;
+            c.standing = r.u8();
+            n.routes.push_back(std::move(c));
+        }
+        for (auto* list : {&n.chain, &n.onward}) {
+            const auto count = r.u32();
+            for (std::uint32_t i = 0; i < count && r.ok() && i < 65536; ++i) {
+                auto c = read_route_choice(r);
+                c.standing = r.u8();
+                list->push_back(std::move(c));
+            }
+        }
+        (void)r.rest(); // a later version's
+    });
+    if (!ok) return std::nullopt;
+    return n;
+}
+
+void take_console_standing(ConsoleNext& answer, ConsoleNext standing) {
+    if (answer.train != standing.train || answer.back != standing.back) return;
+    for (auto& c : answer.routes)
+        for (const auto& mark : standing.routes)
+            if (mark.route == c.route && mark.reverse == c.reverse) c.standing = mark.standing;
+    answer.chain = std::move(standing.chain);
+    answer.onward = std::move(standing.onward);
 }
 
 Bytes encode_console_place(const ConsolePlace& p, const bool loads) {

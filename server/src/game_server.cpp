@@ -1920,6 +1920,63 @@ struct GameServer::Impl {
         }
         return std::nullopt;
     }
+    // Whether the way `outer` runs over the whole of `inner`, the same way through its junctions. The
+    // route database's points stand some metres before or past the signals a route runs between: up to
+    // `loose` m at either end may lie outside it, no junction there. Where `inner` ends along `outer`,
+    // nothing when it does not.
+    [[nodiscard]] static std::optional<double> runs_over(const simulation::RouteLeg& outer, const simulation::RouteLeg& inner) {
+        constexpr double loose = 60.0, step = 5.0;
+        const double length = inner.length();
+        // The junctions first: most of the ways asked about lie elsewhere.
+        const bool passed = std::all_of(inner.junctions.begin(), inner.junctions.end(), [&](const simulation::RouteJunction& j) {
+            return std::any_of(outer.junctions.begin(), outer.junctions.end(),
+                               [&](const simulation::RouteJunction& o) { return o.junction == j.junction && o.branch == j.branch && o.facing == j.facing; });
+        });
+        if (!passed) return std::nullopt;
+        const auto along = [&](const double at) -> std::optional<double> {
+            const auto place = inner.at(at);
+            if (!place) return std::nullopt;
+            std::size_t span = 0;
+            const auto found = outer.locate(place->node, place->offset, 0, &span);
+            return found && outer.spans[span].forward == place->forward ? found : std::nullopt;
+        };
+        std::optional<double> first, last; // along `outer`
+        double from = 0.0, to = length;
+        for (; from <= (std::min)(loose, length * 0.5); from += step)
+            if ((first = along(from))) break;
+        for (; to >= (std::max)(length - loose, length * 0.5); to -= step)
+            if ((last = along(to))) break;
+        if (!first || !last || std::abs((*last - *first) - (to - from)) > 2.0) return std::nullopt;
+        return last;
+    }
+    // Whether a train's own route has the whole of a way in it, the way's end not run past yet.
+    [[nodiscard]] bool own_over(const std::uint32_t train, const simulation::RouteLeg& leg) const {
+        const auto own = routes.find(train);
+        if (own == routes.end() || own->second.shunting || own->second.invitation) return false;
+        const auto end = runs_over(own->second.leg, leg);
+        const auto head = train_along(train, own->second);
+        return end && (!head || *end > *head + 1.0);
+    }
+    // The train whose own route runs over a route without a train that no train has come onto: the
+    // first one to come will be that. None: 0.
+    [[nodiscard]] std::uint32_t taker(const HeldRoute& free) const {
+        for (const auto& [id, route] : routes)
+            if (!is_free_route(id) && !route.shunting && !route.invitation && runs_over(route.leg, free.leg)) return id;
+        return 0;
+    }
+    // Another route on junction `node`, where train `train` wants to run over it as `leg` does: is it one
+    // without a train, waiting for this very train to take it?
+    [[nodiscard]] bool waits_for(const std::uint32_t holder, const std::uint32_t train, const std::uint32_t node, const simulation::RouteLeg& leg) const {
+        const auto it = routes.find(holder);
+        if (it == routes.end() || !is_free_route(holder) || it->second.bound != 0 || it->second.shunting || it->second.invitation) return false;
+        const auto passes = [&](const simulation::RouteLeg& l) {
+            return std::find_if(l.junctions.begin(), l.junctions.end(), [&](const simulation::RouteJunction& j) { return j.junction == node; });
+        };
+        const auto a = passes(it->second.leg), b = passes(leg);
+        if (a == it->second.leg.junctions.end() || b == leg.junctions.end() || a->branch != b->branch || a->facing != b->facing) return false;
+        const auto by = taker(it->second);
+        return by == 0 || by == train;
+    }
     bool route_busy = false; // the last hold_leg failed for a reason that passes (leg_blocked's `busy`)
     // The way each console was last shown for a train's route (its request
     // and the way), by console user and train: setting it compares ("the
@@ -3642,7 +3699,10 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
     if (user->console && id == P(Package::console_next)) {
         const auto ask = net::decode_console_next_ask(body);
         if (!ask) return;
-        send_to(*user, framed(P(Package::console_next_reply), net::encode_console_next(next_routes(ask->train, ask->back))));
+        const auto next = next_routes(ask->train, ask->back);
+        // What of it stands set already, just before the answer (an older console leaves the package).
+        if (const auto standing = net::encode_console_standing(next); !standing.empty()) send_to(*user, framed(P(Package::openrts_console_standing), standing));
+        send_to(*user, framed(P(Package::console_next_reply), net::encode_console_next(next)));
         return;
     }
     // openRTS's console sets a route on its map as the server's own map does
@@ -9223,7 +9283,7 @@ std::vector<GameServer::FreeRouteSummary> GameServer::free_routes() const {
         if (!is_free_route(id)) continue;
         FreeRouteSummary f{.number = id - free_route_base,
                            .label = route.label,
-                           .train = route.bound,
+                           .train = route.bound ? route.bound : impl.taker(route),
                            .kind = route.shunting ? RouteKind::shunting : route.invitation ? RouteKind::invitation : RouteKind::train,
                            .leg = route.leg};
         if (const auto* t = impl.train(route.bound); t && t->run.train && t->run.train->placed()) {
@@ -10138,7 +10198,7 @@ std::optional<std::uint32_t> GameServer::add_segment(const SegmentRequest& reque
         // at the track's far point, past Ч4).
         for (const bool back : {false, true}) {
             if (way) break;
-            const auto offered = next_routes(s.train, back);
+            const auto offered = next_routes(s.train, back, false);
             for (const auto& choice : offered.routes) {
                 if (choice.route == request.route && choice.reverse == request.reverse) {
                     way = true;
@@ -10188,6 +10248,16 @@ std::optional<std::uint32_t> GameServer::add_segment(const SegmentRequest& reque
                   static_cast<unsigned>(request.route), impl.route_of(s).data->name.c_str(), s.reverse ? tr(" from its end") : ""));
     impl.drop_waiting_route(s.train, tr("a station route queued for it"));
     return id;
+}
+
+std::optional<std::uint32_t> GameServer::add_segments(const std::vector<SegmentRequest>& requests, std::string& error) {
+    std::optional<std::uint32_t> last;
+    for (const auto& request : requests) {
+        const auto made = add_segment(request, error);
+        if (!made) return std::nullopt;
+        last = made;
+    }
+    return last;
 }
 
 std::optional<GameServer::NextFrom> GameServer::next_from(const std::uint32_t train, const bool back) const {
@@ -10601,7 +10671,87 @@ void GameServer::set_fast_positions(const bool on) {
         if (user.openrts && user.connection && !user.console) transport_.send(user.connection, answer);
 }
 
-net::ConsoleNext GameServer::next_routes(const std::uint32_t train, const bool back) const {
+GameServer::StandsBy GameServer::route_stands(const std::uint32_t train, const simulation::RouteLeg& leg) const {
+    const auto& impl = *impl_;
+    // Whose a server's own route is: another train's, or one without a train that another one took, is not
+    // this one's to go on from.
+    const auto owner = [&](const std::uint32_t id) {
+        if (id == train) return StandsBy::train;
+        const auto it = impl.routes.find(id);
+        if (!is_free_route(id) || it == impl.routes.end()) return StandsBy::nobody;
+        const auto by = it->second.bound ? it->second.bound : impl.taker(it->second);
+        return by == 0 ? StandsBy::map : by == train ? StandsBy::train : StandsBy::nobody;
+    };
+    if (impl.route_system) {
+        const auto stands = impl.route_system->stands_over(leg);
+        if (stands.on_line) {
+            if (!stands.whole) return StandsBy::nobody;
+            auto by = stands.consoles ? StandsBy::console : StandsBy::train;
+            for (const auto way : stands.ways) {
+                const auto whose = owner(way);
+                if (whose == StandsBy::nobody) return whose;
+                if (whose == StandsBy::map && by == StandsBy::train) by = whose;
+            }
+            return by;
+        }
+    }
+    // The server's own routes, the train's first.
+    if (impl.own_over(train, leg)) return StandsBy::train;
+    for (const auto& [id, route] : impl.routes) {
+        if (!is_free_route(id) || route.bound != 0 || route.shunting || route.invitation || !Impl::runs_over(route.leg, leg)) continue;
+        if (const auto by = owner(id); by != StandsBy::nobody) return by;
+    }
+    return StandsBy::nobody;
+}
+
+GameServer::StandingChain GameServer::standing_chain(const std::uint32_t train, const NextFrom& from) const {
+    const auto& impl = *impl_;
+    StandingChain out{.routes = {}, .end = from};
+    if (!impl.station_routes) return out;
+    const auto& routes = *impl.station_routes;
+    // A driven train between a place and a route's start: the route is for that one (step_segments
+    // makes a segment wait for the same).
+    const auto train_before = [&](const simulation::TrackLocation& start, const simulation::TrackLocation& to) {
+        simulation::PathPlan plan;
+        plan.name = "approach";
+        plan.start = start;
+        plan.points = {{.kind = simulation::PlanPointKind::end, .node = to.node, .offset = to.offset}};
+        const auto way = simulation::build_route(impl.network, plan);
+        if (!way.ok() || way.legs.size() != 1) return false;
+        return std::any_of(impl.trains.begin(), impl.trains.end(), [&](const auto& t) {
+            const auto& [id, other] = t;
+            return id != train && other.run.train && other.run.train->placed() && (other.record.kind == kind_player || other.record.kind == kind_traffic) &&
+                   impl.covers(impl.extent(*other.run.train), way.legs[0], 0.0, way.legs[0].length());
+        });
+    };
+    std::set<std::pair<std::size_t, bool>> taken; // a ring line's routes come round
+    constexpr std::size_t longest_chain = 32;
+    while (out.routes.size() < longest_chain) {
+        // The nearest that stands; of those from one place the longest (one route of the database may be
+        // two of the table's).
+        std::optional<StandingRoute> best;
+        const simulation::RouteLeg* best_leg = nullptr;
+        for (const auto& c : routes.available(impl.network, out.end.at, 60000.0, out.end.behind)) {
+            if (best && c.distance > best->distance + 1.0) break; // the nearest first
+            const auto* leg = routes.leg_of(routes.routes()[c.route], c.reverse);
+            if (!leg || taken.contains({c.route, c.reverse}) || (best_leg && leg->length() < best_leg->length() + 1.0)) continue;
+            if (const auto by = route_stands(train, *leg); by != StandsBy::nobody) {
+                best = StandingRoute{.route = c.route, .reverse = c.reverse, .distance = c.distance, .by = by};
+                best_leg = leg;
+            }
+        }
+        const auto start = best ? best_leg->at(0.0) : std::nullopt;
+        const auto end = best ? best_leg->at(best_leg->length()) : std::nullopt;
+        if (!start || !end || (best->distance > 0.0 && train_before(out.end.at, *start))) break;
+        taken.insert({best->route, best->reverse});
+        out.routes.push_back(*best);
+        out.end.at = *end;
+        out.end.behind = 0.0;
+    }
+    return out;
+}
+
+net::ConsoleNext GameServer::next_routes(const std::uint32_t train, const bool back, const bool standing) const {
     const auto& impl = *impl_;
     net::ConsoleNext out{.train = train, .back = back};
     if (!impl.station_routes) return out;
@@ -10616,7 +10766,6 @@ net::ConsoleNext GameServer::next_routes(const std::uint32_t train, const bool b
         }
     }
     const auto& routes = *impl.station_routes;
-    auto choices = routes.available(impl.network, from->at, 60000.0, from->behind);
     const auto last_of = [&](const StationRoutes::Choice& c) {
         const auto& r = routes.routes()[c.route];
         return c.reverse ? r.start : r.end;
@@ -10628,8 +10777,7 @@ net::ConsoleNext GameServer::next_routes(const std::uint32_t train, const bool b
         if (last && (routes.points()[*last].data->flags & point_flag::wrong_way)) return 2;
         return (routes.routes()[c.route].data->flags & route_flag::main_track) ? 0 : 1;
     };
-    std::stable_sort(choices.begin(), choices.end(), [&](const auto& a, const auto& b) { return rank(a) < rank(b); });
-    for (const auto& c : choices) {
+    const auto record = [&](const StationRoutes::Choice& c, const StandsBy by) {
         const auto& r = routes.routes()[c.route];
         net::ConsoleRouteChoice choice{.route = r.data->id,
                                        .reverse = c.reverse,
@@ -10643,8 +10791,22 @@ net::ConsoleNext GameServer::next_routes(const std::uint32_t train, const bool b
             choice.platform = (point.data->flags & point_flag::platform) != 0;
             choice.track_length = static_cast<float>(point.length);
         }
-        out.routes.push_back(std::move(choice));
-    }
+        choice.standing = static_cast<std::uint8_t>(by);
+        return choice;
+    };
+    const auto list = [&](const NextFrom& place, std::vector<net::ConsoleRouteChoice>& into) {
+        auto choices = routes.available(impl.network, place.at, 60000.0, place.behind);
+        std::stable_sort(choices.begin(), choices.end(), [&](const auto& a, const auto& b) { return rank(a) < rank(b); });
+        for (const auto& c : choices) {
+            const auto* leg = standing ? routes.leg_of(routes.routes()[c.route], c.reverse) : nullptr;
+            into.push_back(record(c, leg ? route_stands(train, *leg) : StandsBy::nobody));
+        }
+    };
+    list(*from, out.routes);
+    if (!standing) return out;
+    const auto chain = standing_chain(train, *from);
+    for (const auto& c : chain.routes) out.chain.push_back(record({c.route, c.reverse, c.distance}, c.by));
+    if (!chain.routes.empty()) list(chain.end, out.onward);
     return out;
 }
 
@@ -10936,6 +11098,22 @@ void GameServer::step_segments() {
                 waits(s, 3, tr("the station route has no way laid"));
                 continue;
             }
+            // The train's own route runs over the whole of it already (set on a map before the segment was
+            // queued: a dispatcher goes on from what another one set): the segment is a part of that route,
+            // nothing is laid again (laid to this one's end, the rest of the route was given up).
+            const bool lies = std::all_of(path->junctions.begin(), path->junctions.end(), [&](const auto& j) {
+                const auto* state = impl.network.junction(j.first);
+                return impl.interlocked(j.first) || (state && state->selected == j.second);
+            });
+            if (s.state == 0 && lies && impl.own_over(s.train, *leg) && impl.routes.at(s.train).rear_first == s.reversed) {
+                s.path = path;
+                s.state = 1;
+                s.thrown = static_cast<std::uint16_t>(path->junctions.size());
+                s.laid_to = -1.0;
+                waits(s, 0, {});
+                send_segment(i, P(Package::route_segment_state));
+                continue;
+            }
             const auto start = impl.start_point(s);
             const auto end = impl.end_point(s);
             const auto& points = impl.station_routes->points();
@@ -11029,7 +11207,7 @@ void GameServer::step_segments() {
                     blocked = trf("junction %u is locked by the dispatcher", static_cast<unsigned>(node));
                     break;
                 }
-                if (holder && *holder != s.train) {
+                if (holder && *holder != s.train && !impl.waits_for(*holder, s.train, node, *leg)) {
                     blocked = is_free_route(*holder)
                                   ? trf("junction %u is on route %s (no train)", static_cast<unsigned>(node), impl.train_label(*holder).c_str())
                                   : trf("junction %u is on train %s's route", static_cast<unsigned>(node), impl.train_label(*holder).c_str());

@@ -17,6 +17,7 @@
 #include <openrts/core/core.hpp>
 #include <openrts/core/virtual_path.hpp>
 #include <openrts/ui/cargo_text.hpp>
+#include <openrts/ui/station_route_text.hpp>
 #include <openrts/ui/text.hpp>
 #include <openrts/formats/signal_config.hpp>
 #include <openrts/net/placement.hpp>
@@ -2173,8 +2174,17 @@ static std::string run_command_unchecked(GameServer& server, ServerRoute& route,
             }
             if (r.data->flags & route_flag::main_track) out << tr(" (main track)");
             if (c.distance > 50.0) out << trf(", in %d m", static_cast<int>(c.distance));
+            if (const auto* leg = routes.leg_of(r, c.reverse))
+                if (const auto by = server.route_stands(train, *leg); by != GameServer::StandsBy::nobody) out << ", " << ui::standing_route_words(static_cast<unsigned>(by));
             out << '\n';
         }
+        // Those that stand set one after another ahead of it, as `segment` takes them.
+        std::string standing;
+        for (const auto& s : server.standing_chain(train, *from).routes) {
+            const auto& r = routes.routes()[s.route];
+            standing += (standing.empty() ? "" : ", ") + std::to_string(r.data->id) + (s.reverse ? " back" : "") + " (" + r.data->station + ": " + r.data->name + ")";
+        }
+        if (!standing.empty()) out << trf("set already one after another: %s", standing.c_str()) << '\n';
         out << (from->after ? trf("from the end of segment %u", static_cast<unsigned>(*from->after)) : std::string(tr("from the train")))
             << (back ? tr(", back") : "") << (from->rear_first ? tr(" (rear first: segment ... rear)") : "") << '\n';
         return out.str();

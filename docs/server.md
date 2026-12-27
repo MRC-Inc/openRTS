@@ -285,6 +285,16 @@ wgpu-native, which tells the refusal by the frame's status;
     on from its end: to the next station and further. "Все маршруты
     станции" lists any of a station's routes; at the bottom every train's
     queue.
+    A route that stands set already is in blue with who set it (2026-12-27,
+    testers): "задан с АРМ" (from the interlocking's consoles), "задан с
+    карты" (a dispatcher's route without a train), "уже задан поезду" (the
+    train's own). With such routes ahead of the train "Продолжать от
+    заданных маршрутов" is on: they stand first in the list, one after
+    another, and the rest goes on from the last one's end. A click on one
+    queues it and those before it; "Задать" queues them all and the route
+    picked. Nothing is set twice: what stands stays as it is. Unticked, the
+    list is from the train as without them. A route behind another driven
+    train is marked, not gone on from: that train takes it.
   - "Сигналы": every signal of a type to manual / open / automatic block,
     the type shown as a train signal, restore the defaults, set as the
     defaults, save the route database (into the server's folder).
@@ -379,7 +389,7 @@ and stopped from its menu ("Traffic").
 | `signals [text]` | the signals' names and how many stand under each |
 | `stations [text]` | the stations of the route database's station routes, with how many routes each |
 | `routes <station> [text]` | a station's routes: ID, name, from, to, flags, whether its way is laid |
-| `next <train> [back]` | the station routes the train can take next, as "Собрать маршрут": from its last segment's end, else its head (back: the other way); ID, station, name, "[П]" and the track's length, main track, onto a wrong track, how far; with `back` or `rear` when they need it |
+| `next <train> [back]` | the station routes the train can take next, as "Собрать маршрут": from its last segment's end, else its head (back: the other way); ID, station, name, "[П]" and the track's length, main track, onto a wrong track, how far, set already and by whom; with `back` or `rear` when they need it; then those set already one after another ahead of the train |
 | `segment <train> <route ID> [back] [hold] [rear] [priority N]` | a segment of the train's route, the station route by its ID (back: from its end; hold: the train's next segment waits; rear: the train runs it rear first): checked and queued, set when its turn comes ("Station routes" below) |
 | `segment cancel <id>` | cancelled: the train's route goes back to its previous segment's end |
 | `segments` | the queue: id, train, station route, state, junctions set |
@@ -668,6 +678,9 @@ openRTS itself is the console (the user's choice, 2026-11-09):
     on; not the trains' ways, drawn as before), with the station's name for
     the number, 10000 and up; the cancel of one is the interlocking's
     (2026-12-26: a route set from the АРМ was on no dispatcher's map).
+    The train it says is the one that runs it, else the one whose own route
+    was laid over it: a segment queued for a route set from the АРМ takes it
+    (2026-12-27; before, `route free` said "no train yet").
     Over the wire: `openrts_console_free_routes` `0x45E1` and the start in
     `console_route`'s flag 16 (`docs/net.md`).
 - **The approach bell (2026-12-10, testers):** the console rings a bell
@@ -792,7 +805,9 @@ openRTS itself is the console (the user's choice, 2026-11-09):
     main tracks first in green, onto a wrong track last in lilac, "[П]" and
     the track's length, how far; "держать следующий", the priority, "Задать"
     or a double click queues it (the `segment` line); every train's queue.
-    The picked route is not drawn on the map yet;
+    Routes that stand set already as in the server window: in blue, first,
+    a click queues them (a server before 2026-12-27 does not tell them: the
+    list as it was). The picked route is not drawn on the map yet;
   - "Сигналы": every signal of a type (the route's types, read here) to
     manual / open / automatic block, shown as a train signal or not, back
     to the defaults, set as the defaults, the route database saved (on the
@@ -861,7 +876,9 @@ openRTS itself is the console (the user's choice, 2026-11-09):
     train, the way, whether it is on the server's track, rear first, the
     segment it follows (id, name), then the routes (ID, from its end, main
     track, onto a wrong track, a platform, the track's length, how far,
-    station, name), as `GameServer::next_routes` ranks them.
+    station, name), as `GameServer::next_routes` ranks them. Before it, when
+    any of them stands set already, `0x45D7` `openrts_console_standing`
+    (`docs/net.md`).
 - A hand switch a player throws on foot (`track.md`) goes to the server
   as `0x4642`, as `rts1.exe` sends it; the server's answer is what
   stands. A player has no other way to throw a junction in a network

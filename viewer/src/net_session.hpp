@@ -718,6 +718,7 @@ private:
     };
     std::vector<PowerReport> power_reports_; // the relayed 0x4649 of the last seconds
     std::optional<net::ConsoleNext> next_routes_;
+    std::optional<net::ConsoleNext> next_standing_; // what of the next answer stands set already (openrts_console_standing)
     std::optional<net::ConsoleRouteAnswer> route_answer_;
     std::optional<net::RouteHash> server_route_hash_;
     bool hello_answered_ = false;

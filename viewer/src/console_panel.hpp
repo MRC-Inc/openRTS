@@ -72,7 +72,9 @@ private:
     void dispatching(NetSession& net, TrainView& trains, TrackControl* map, const net::ConsoleTrain* chosen);
     void route_setting(NetSession& net, const net::ConsoleState& state);
     void all_queues(NetSession& net, const net::ConsoleState& state);
-    void set_picked(NetSession& net, const net::ConsoleNext& next);
+    // Queued for the train: the first `standing` of the routes set already
+    // ahead of it, then the one picked (`picked`).
+    void queue_routes(NetSession& net, const net::ConsoleNext& next, std::size_t standing, bool picked);
     // "Сигналы": every signal of a type, the defaults, the save.
     void signals(NetSession& net, const TrainView& trains);
     // "Погода" (2026-12-20, the user): the server's weather for everyone, as
@@ -90,6 +92,8 @@ private:
     bool back_ = false;                                      // the routes looked for the other way
     bool back_by_hand_ = false;                              // turned by the button: no more following its motion
     std::optional<std::pair<std::uint32_t, bool>> picked_;   // a route's ID, from its end
+    bool from_standing_ = true;                              // the routes looked for from the end of those set already
+    double queued_at_ = -10.0;                               // ImGui time of the last queue_routes
     bool hold_ = false;
     int priority_ = 0;
     std::string next_key_;     // the train and its queue's end the routes were asked for

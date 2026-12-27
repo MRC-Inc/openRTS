@@ -986,6 +986,34 @@ void game() {
                       m->routes[0].route == 555 && m->routes[0].reverse && m->routes[0].main_track && m->routes[0].platform &&
                       !m->routes[0].wrong_way && m->routes[0].track_length == 850.0f && m->routes[0].name == u"Маршрут",
                   "console_next both ways");
+            // What of it stands set already goes in a package of its own, before the answer: an older
+            // console gets the answer it knows, a train with nothing set the same bytes as ever.
+            check(net::encode_console_standing(n).empty(), "console_standing: nothing stands, nothing is sent");
+            auto standing = n;
+            const auto plain = net::encode_console_next(n);
+            standing.routes[0].standing = 1;
+            standing.chain = {standing.routes[0]};
+            standing.onward = {{.route = 556, .wrong_way = true, .track_length = 700.0f, .station = u"Ст", .name = u"Дальше", .standing = 2}, {.route = 557, .name = u"Ещё"}};
+            check(net::encode_console_next(standing) == plain && net::decode_console_next(plain), "console_standing: the answer itself is as before");
+            const auto bytes = net::encode_console_standing(standing);
+            auto told = net::decode_console_standing(bytes);
+            check(told && told->train == 3 && told->back && told->routes.size() == 1 && told->routes[0].standing == 1, "console_standing: read, with its marks");
+            auto answer = net::decode_console_next(plain);
+            if (told && answer) {
+                auto other = *answer;
+                other.train = 4;
+                net::take_console_standing(other, *told);
+                check(other.chain.empty() && other.routes[0].standing == 0, "console_standing: another train's answer takes nothing of it");
+                net::take_console_standing(*answer, std::move(*told));
+                check(answer->routes[0].standing == 1 && answer->chain.size() == 1 && answer->chain[0].name == u"Маршрут" && answer->chain[0].reverse &&
+                          answer->onward.size() == 2 && answer->onward[0].wrong_way && answer->onward[0].standing == 2 && answer->onward[1].name == u"Ещё" &&
+                          answer->onward[1].standing == 0,
+                      "console_standing: the answer with the marks, the chain and the routes on from it");
+            }
+            auto later = bytes;
+            later.push_back(std::uint8_t{7});
+            check(net::decode_console_standing(later).has_value(), "console_standing: what a later version adds is left");
+            check(!net::decode_console_standing(net::ByteView(bytes.data(), bytes.size() - 3)), "console_standing: a short one is not read");
             const auto ask = net::decode_console_next_ask(net::encode_console_next_ask({.train = 9, .back = true}));
             check(ask && ask->train == 9 && ask->back, "console_next's ask both ways");
         }
@@ -5204,6 +5232,77 @@ void content(const std::filesystem::path& root) {
               "Kuban's station routes laid on the track");
         game.set_station_routes(&station_routes);
         take(rec, 2);
+        // A station route that stands set already without the interlocking (2026-12-27): by a route
+        // without a train from its signal, by the train's own. It is marked, the chain goes on from its
+        // end, and queued for the train it is set at once, nothing laid again.
+        {
+            using By = server::GameServer::StandsBy;
+            const auto plain = game.next_routes(*id, false);
+            check(plain.found && plain.chain.empty() && plain.onward.empty() && std::all_of(plain.routes.begin(), plain.routes.end(), [](const auto& c) { return c.standing == 0; }),
+                  "standing: nothing set, nothing marked");
+            bool tried = false;
+            for (const auto& c : plain.routes) {
+                const auto* r = station_routes.route(c.route);
+                const auto* leg = r ? station_routes.leg_of(*r, c.reverse) : nullptr;
+                if (tried || !leg || leg->junctions.size() < 2 || c.distance < 0.0f) continue;
+                server::GameServer::RouteRequest ask;
+                for (const auto& head : signals->heads()) {
+                    if (ask.from || !head.placed || !head.type || head.type->function != formats::SignalFunction::normal) continue;
+                    std::size_t span = 0;
+                    const auto at = leg->locate(head.node, head.offset, 0, &span);
+                    if (at && *at < 50.0 && *at < leg->junctions.front().distance && leg->spans[span].forward == head.forward)
+                        ask.from = simulation::TrackLocation{head.node, head.offset, head.forward};
+                }
+                ask.end = leg->at(leg->length());
+                for (const auto& j : leg->junctions) ask.branches[j.junction] = j.branch;
+                if (!ask.from) continue;
+                std::string said;
+                const auto number = game.set_free_route(ask, said);
+                if (!number) continue;
+                tried = true;
+                std::cout << "server content: standing: " << r->data->name << " by " << said << '\n';
+                const auto mark = [&]() -> unsigned {
+                    for (const auto& one : game.next_routes(*id, false).routes)
+                        if (one.route == c.route && one.reverse == c.reverse) return one.standing;
+                    return 99;
+                };
+                const auto marked = game.next_routes(*id, false);
+                check(mark() == static_cast<unsigned>(By::map) && marked.chain.size() == 1 && marked.chain[0].route == c.route && !marked.onward.empty(),
+                      "standing: the route without a train marks the station route, the list goes on from its end (" + std::to_string(mark()) + ")");
+                check(game.free_routes().size() == 1 && game.free_routes()[0].train == 0, "standing: no train has it yet");
+                const auto made = game.add_segment({.train = *id, .route = c.route, .reverse = c.reverse, .reversed = marked.rear_first}, error);
+                for (int i = 0; i < 6; ++i) game.tick(now += 0.05);
+                const auto list = game.segments();
+                check(made && list.size() == 1 && list[0].state == 1, "standing: queued for the train it is set, not waiting for that route: " + error +
+                                                                          (list.empty() ? std::string() : " " + list[0].waits));
+                check(game.free_routes().size() == 1 && game.free_routes()[0].train == *id, "standing: the route without a train is the train's now");
+                if (made) check(game.cancel_segment(*made, error), "standing: the segment cancelled: " + error);
+                check(mark() == static_cast<unsigned>(By::map), "standing: the other dispatcher's route stands still");
+                check(game.cancel_free_route(*number, said), "standing: and is cancelled: " + said);
+                for (int i = 0; i < 400 && !game.releasing_routes().empty(); ++i) game.tick(now += 0.5);
+                check(mark() == 0, "standing: gone, no mark");
+                // The train's own route, laid on a map.
+                ask.from.reset();
+                ask.rear_first = marked.rear_first;
+                const bool own = game.set_requested_route(*id, ask, said);
+                const auto before = game.route_leg(*id);
+                check(own && before && mark() == static_cast<unsigned>(By::train), "standing: the train's own route marks it: " + said);
+                game.take_log();
+                const auto again = game.add_segment({.train = *id, .route = c.route, .reverse = c.reverse, .reversed = marked.rear_first}, error);
+                for (int i = 0; i < 6; ++i) game.tick(now += 0.05);
+                const auto after = game.route_leg(*id);
+                const auto log = game.take_log();
+                check(again && game.segments().size() == 1 && game.segments()[0].state == 1 && after && before && std::abs(after->length() - before->length()) < 0.01 &&
+                          std::none_of(log.begin(), log.end(), [](const std::string& line) { return line.find("'s route: ") != std::string::npos; }),
+                      "standing: the segment is a part of it, nothing is laid again");
+                if (again) (void)game.cancel_segment(*again, error);
+                (void)game.cancel_route(*id, error);
+                for (int i = 0; i < 400 && !game.releasing_routes().empty(); ++i) game.tick(now += 0.5);
+                game.tick(now += 0.05);
+            }
+            check(tried, "standing: a station route from the train's track was tried");
+            take(rec, 2);
+        }
         // The routes the ED9M can take ("Собрать маршрут"): from its head
         // the way it faces, then on from the end of one of them, and on.
         {

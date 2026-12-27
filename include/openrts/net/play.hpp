@@ -677,6 +677,10 @@ struct ConsoleRouteChoice {
     float track_length{};   // m of the track it ends on, 0 not known
     float distance{};       // m along the track to its start
     std::u16string station, name;
+    // Its whole way stands set already, and by whom: 0 it does not, 1 from
+    // the interlocking's consoles (the АРМ), 2 on a map without a train, 3
+    // the train's own route. Not in console_next_reply: console_standing.
+    std::uint8_t standing{};
 };
 struct ConsoleNext {
     std::uint32_t train{};
@@ -686,9 +690,28 @@ struct ConsoleNext {
     std::uint32_t after{};   // the segment it follows, 0: from the train
     std::u16string after_name;
     std::vector<ConsoleRouteChoice> routes; // main tracks first, onto a wrong track last
+    // Those standing set one after another from there on, and what can be
+    // set from the end of the last one (as `routes`): console_standing's.
+    std::vector<ConsoleRouteChoice> chain, onward;
 };
 [[nodiscard]] Bytes encode_console_next(const ConsoleNext& next);
 [[nodiscard]] std::optional<ConsoleNext> decode_console_next(ByteView body);
+
+// 0x45D7 openrts_console_standing, server -> console just before the
+// console_next_reply it belongs to (2026-12-27): which of its routes stand
+// set already, the chain of them ahead of the train and the routes on from
+// its end. None stands: not sent. Consoles before it leave the package,
+// the reply is as it was. u32 train, u8 1 the other way, then three lists,
+// each u32 count and per route: of the marks u32 the route's ID, u8 1 from
+// its end, u8 by whom (ConsoleRouteChoice::standing); of the chain and of
+// the onward ones a console_next_reply's route and u8 by whom. What comes
+// after is a later version's.
+[[nodiscard]] Bytes encode_console_standing(const ConsoleNext& next); // empty: nothing stands
+// Its train, way, chain, onward routes, and the marks as `routes` with
+// their ID, direction and `standing` alone.
+[[nodiscard]] std::optional<ConsoleNext> decode_console_standing(ByteView body);
+// The answer with what of it stands; another answer's left out.
+void take_console_standing(ConsoleNext& answer, ConsoleNext standing);
 
 // console_route: a route set on the console's map as the server's own map
 // sets it (docs/server.md, "Setting a route on the map"): its end, the

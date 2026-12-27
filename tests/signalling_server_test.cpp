@@ -38,6 +38,7 @@
 #include <openrts/simulation/signals.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/simulation/track_traveller.hpp>
+#include <openrts/ui/station_route_text.hpp>
 #include <openrts/ui/text.hpp>
 
 #include "freight_on_route.hpp"
@@ -1058,6 +1059,213 @@ void run(const std::filesystem::path& root) {
                 std::size_t forgotten = 0;
                 for (const auto& inst : host->world().state().routes) forgotten += inst.entered() ? 0u : 1u;
                 check(forgotten == 0, "left ways: no route is left that no train comes by (" + std::to_string(forgotten) + ")");
+            }
+            game.remove_train(id, error);
+            rig.run(1.0);
+        }
+    }
+    // Testers, 2026-12-27: a ДСП sets a route from the АРМ, a dispatcher at the map sees its station route
+    // marked and goes on from it: the list from the end of the last of those that stand, one click for all of
+    // them, and nothing is asked of the interlocking twice.
+    if (ran_pick) {
+        using By = server::GameServer::StandsBy;
+        const auto& pick = *ran_pick;
+        const auto& sig = in.at(pick.signal);
+        const auto& binding = host->line().binding;
+        const auto& station_routes = route->station_routes();
+        game.set_station_routes(&station_routes);
+        auto made = server::train_on_path(*route, "ED9M-0032 8 vag", "Краснодар-1 п.4 (платф) - Староминская п.3 (платф)", sig.dir > 0 ? 6021u : 6022u, error);
+        const auto added = made ? game.add_train(std::move(*made), error) : std::nullopt;
+        check(added.has_value(), "station routes set: the train is made: " + error);
+        if (added) {
+            std::uint32_t id = *added;
+            (void)server::replace_train(game, *route, *added, ran_place, std::nullopt, &id);
+            (void)game.set_kind(id, 2, error);
+            rig.run(1.0);
+            // The table's one route along a station route's way; none: several, or not the table's.
+            const auto one_route = [&](const net::ConsoleRouteChoice& c) {
+                const auto* leg = station_routes.leg_of(*station_routes.route(c.route), c.reverse);
+                std::vector<sg::WaySpan> spans;
+                for (const auto& s : leg->spans) spans.push_back({s.node, s.from, s.to});
+                const auto w = sg::way_over(in, binding, spans, sg::RouteKind::train, true);
+                return w.steps.size() == 1 && w.no_route == sg::SignalId::none && !w.broken ? w.steps[0].route : sg::RouteId::none;
+            };
+            const auto mark_of = [&](const net::ConsoleRouteChoice& c) -> unsigned {
+                for (const auto& other : game.next_routes(id, false).routes)
+                    if (other.route == c.route && other.reverse == c.reverse) return other.standing;
+                return 99;
+            };
+            const auto standing_from = [&](const sg::RouteId rid) { return host->world().state().from_signal(in, in.at(rid).start); };
+            const auto gone = [&](const sg::RouteId rid) {
+                for (int n = 0; n < 5000 && standing_from(rid); ++n) rig.step();
+                return standing_from(rid) == nullptr;
+            };
+            // Where a station route's way ends.
+            const auto end_of = [&](const net::ConsoleRouteChoice& c) {
+                const auto* leg = station_routes.leg_of(*station_routes.route(c.route), c.reverse);
+                return leg->at(leg->length());
+            };
+            const auto same_end = [&](const net::ConsoleRouteChoice& a, const net::ConsoleRouteChoice& b) {
+                const auto x = end_of(a), y = end_of(b);
+                return x && y && x->node == y->node && std::abs(x->offset - y->offset) < 1.0;
+            };
+            const auto before = game.next_routes(id, false);
+            check(before.found && !before.routes.empty() && before.chain.empty() && net::encode_console_standing(before).empty(),
+                  "station routes set: none stands, the list is as ever and no word of it is sent");
+            std::optional<net::ConsoleRouteChoice> first;
+            for (const auto& c : before.routes)
+                if (const auto rid = one_route(c); !first && rid != sg::RouteId::none && in.at(rid).start == pick.signal && in.at(rid).track_end) first = c;
+            check(first.has_value(), "station routes set: a reception from " + sig.name + " is among the train's (" + std::to_string(before.routes.size()) + ")");
+            if (first) {
+                const auto reception = one_route(*first);
+                (void)host->map_route(static_cast<std::uint32_t>(ix(reception)));
+                rig.run(8.0);
+                const auto* inst = standing_from(reception);
+                check(inst && permissive_now(host->world().state(), pick.signal), "station routes set: the ДСП's route stands: " + in.at(reception).name);
+                const auto reception_id = inst ? inst->id : sg::RouteInstanceId::none;
+                auto next = game.next_routes(id, false);
+                check(mark_of(*first) == static_cast<unsigned>(By::console) && next.chain.size() == 1 && next.chain[0].route == first->route && next.chain[0].standing == 1 &&
+                          next.routes.size() == before.routes.size(),
+                      "station routes set: its station route is marked as set from the АРМ, the list has all it had");
+                check(!next.onward.empty() && !net::encode_console_standing(next).empty(), "station routes set: the routes on from its end (" + std::to_string(next.onward.size()) + ")");
+                for (const auto& f : game.free_routes())
+                    if (f.number > net::console_standing_route_base) check(f.train == 0, "station routes set: no train has it yet: " + f.label);
+                // A train behind this one: the mark is there, but the route is for the first of them.
+                std::uint32_t second = 0;
+                if (const auto tail = game.train_end(id, true)) {
+                    simulation::TrackTraveller back(network, tail->node, tail->offset, tail->forward);
+                    auto other = server::train_on_path(*route, "ED9M-0032 8 vag", "Краснодар-1 п.4 (платф) - Староминская п.3 (платф)", sig.dir > 0 ? 6023u : 6024u, error);
+                    const auto other_id = other ? game.add_train(std::move(*other), error) : std::nullopt;
+                    if (other_id && back.move(200.0).ok()) {
+                        second = *other_id;
+                        (void)server::replace_train(game, *route, *other_id, simulation::TrackLocation{back.node(), back.offset(), !back.forward()}, std::nullopt, &second);
+                        rig.run(0.5);
+                        const auto theirs = game.next_routes(second, false);
+                        const auto same = std::find_if(theirs.routes.begin(), theirs.routes.end(), [&](const auto& c) { return c.route == first->route && c.reverse == first->reverse; });
+                        check(same != theirs.routes.end() && same->standing == 1 && theirs.chain.empty(),
+                              "station routes set: a train behind the first one sees the mark, its list does not go on from there");
+                    }
+                }
+                // The next one too: a departure from that track.
+                std::optional<net::ConsoleRouteChoice> then;
+                for (const auto& c : next.onward)
+                    if (const auto rid = one_route(c); !then && rid != sg::RouteId::none && in.at(rid).cls == sg::RouteClass::departure && !in.at(rid).wrong_track) then = c;
+                check(then.has_value(), "station routes set: a departure is among those on from there");
+                if (then) {
+                    const auto departure = one_route(*then);
+                    (void)host->map_route(static_cast<std::uint32_t>(ix(departure)));
+                    rig.run(8.0);
+                    check(standing_from(departure) != nullptr, "station routes set: the departure stands: " + in.at(departure).name);
+                    // The two, or the route database's one for both (a passage through the station).
+                    next = game.next_routes(id, false);
+                    check(!next.chain.empty() && next.chain.size() <= 2 && same_end(next.chain.back(), *then) && !next.onward.empty(),
+                          "station routes set: both of them, the list on from the departure's end (" + std::to_string(next.chain.size()) + ")");
+                    // And one at the next station.
+                    std::vector<sg::RouteId> set_there_by_dsp{reception, departure};
+                    std::optional<net::ConsoleRouteChoice> further;
+                    for (const auto& c : next.onward)
+                        if (const auto rid = one_route(c); !further && rid != sg::RouteId::none && in.at(rid).track_end && in.at(rid).station != in.at(reception).station &&
+                                                           !in.at(rid).wrong_track && standing_from(rid) == nullptr)
+                            further = c;
+                    check(further.has_value(), "station routes set: a reception at the next station is among those on from there");
+                    if (further) {
+                        set_there_by_dsp.push_back(one_route(*further));
+                        (void)host->map_route(static_cast<std::uint32_t>(ix(set_there_by_dsp.back())));
+                        rig.run(8.0);
+                        const auto had = next.chain.size();
+                        next = game.next_routes(id, false);
+                        check(standing_from(set_there_by_dsp.back()) && next.chain.size() == had + 1 && same_end(next.chain.back(), *further) &&
+                                  std::all_of(next.chain.begin(), next.chain.end(), [](const auto& c) { return c.standing == 1; }),
+                              "station routes set: the next station's one after them (" + std::to_string(next.chain.size()) + ")");
+                    }
+                    bool quit = false;
+                    const auto said = server::run_command(game, *route, "next " + std::to_string(id), quit);
+                    std::cout << "signalling server: " << said;
+                    check(said.find(std::to_string(next.chain.back().route) + " (") != std::string::npos && said.find(openrts::ui::standing_route_words(1)) != std::string::npos,
+                          "station routes set: the console's `next` names them");
+                    // Both by one click, and one more from the end of them.
+                    std::optional<net::ConsoleRouteChoice> third;
+                    for (const auto& c : next.onward)
+                        if (const auto rid = one_route(c); !third && rid != sg::RouteId::none && !in.at(rid).wrong_track && standing_from(rid) == nullptr) third = c;
+                    std::vector<server::GameServer::SegmentRequest> asked;
+                    for (const auto& c : next.chain) asked.push_back({.train = id, .route = c.route, .reverse = c.reverse, .reversed = next.rear_first});
+                    if (third) asked.push_back({.train = id, .route = third->route, .reverse = third->reverse, .reversed = next.rear_first});
+                    const auto log_from = rig.log.size();
+                    check(game.add_segments(asked, error).has_value(), "station routes set: queued by one click: " + error);
+                    rig.run(3.0);
+                    const auto segments = game.segments();
+                    check(segments.size() == asked.size() && std::all_of(segments.begin(), segments.end(), [](const auto& s) { return s.state == 1; }),
+                          "station routes set: they are the train's, set at once" + (segments.empty() ? std::string() : ": " + segments.back().waits));
+                    check(standing_from(reception) && standing_from(reception)->id == reception_id && !rig.logged("cancel", log_from),
+                          "station routes set: the ДСП's routes stand as they stood, none asked again");
+                    std::size_t mine = 0;
+                    for (const auto& f : game.free_routes()) mine += f.number > net::console_standing_route_base && f.train == id ? 1u : 0u;
+                    check(mine == set_there_by_dsp.size(), "station routes set: the maps say whose the ДСП's are now (" + std::to_string(mine) + ")");
+                    const auto chain_before = next.chain.size();
+                    next = game.next_routes(id, false);
+                    check(next.after != 0 && next.chain.empty(), "station routes set: the list goes on from the queue's end");
+                    if (second) {
+                        const auto theirs = game.next_routes(second, false);
+                        check(std::none_of(theirs.routes.begin(), theirs.routes.end(), [](const auto& c) { return c.standing != 0; }), "station routes set: another train's now, no mark for the second");
+                    }
+                    if (third)
+                        check(standing_from(one_route(*third)) != nullptr || rig.logged("waits", log_from), "station routes set: the one after them is asked of the interlocking: " + in.at(one_route(*third)).name);
+                    // Given back: the ДСП's stay his.
+                    for (auto s = segments.rbegin(); s != segments.rend(); ++s) check(game.cancel_segment(s->id, error), "station routes set: a segment cancelled: " + error);
+                    rig.run(1.0);
+                    check(standing_from(reception) && standing_from(reception)->id == reception_id && standing_from(departure) && game.next_routes(id, false).chain.size() == chain_before,
+                          "station routes set: the segments cancelled, the ДСП's routes stand still");
+                    std::string result;
+                    for (const auto& f : game.free_routes())
+                        if (f.number > net::console_standing_route_base) (void)game.cancel_free_route(f.number, result);
+                    check(std::all_of(set_there_by_dsp.rbegin(), set_there_by_dsp.rend(), gone), "station routes set: the ДСП's cancelled");
+                }
+                if (second) (void)game.remove_train(second, error);
+                rig.run(1.0);
+                check(mark_of(*first) == 0 && game.next_routes(id, false).chain.empty(), "station routes set: gone, no mark");
+                // One without a train set on a map, then the train's own.
+                const auto& r = in.at(reception);
+                const auto stop = r.next_signal != sg::SignalId::none ? r.next_signal : r.end_signal;
+                std::string result;
+                const auto number = game.set_free_route(binding.signal_items[ix(pick.signal)], {binding.signal_items[ix(stop)]}, server::GameServer::RouteKind::train, result);
+                rig.run(3.0);
+                next = game.next_routes(id, false);
+                const auto set_there = [&](const By by) {
+                    return next.chain.size() == 1 && next.chain[0].standing == static_cast<unsigned>(by) && standing_from(one_route(next.chain[0])) != nullptr;
+                };
+                check(number && set_there(By::map), "station routes set: one without a train, set on a map, is marked so: " + result);
+                if (number && !next.chain.empty()) {
+                    const auto made_one = game.add_segment({.train = id, .route = next.chain[0].route, .reverse = next.chain[0].reverse, .reversed = next.rear_first}, error);
+                    rig.run(1.0);
+                    check(made_one && game.segments().size() == 1 && game.segments()[0].state == 1 && game.free_routes().size() == 1 && game.free_routes()[0].train == id,
+                          "station routes set: taken by the train: " + error);
+                    if (made_one) (void)game.cancel_segment(*made_one, error);
+                }
+                if (number) (void)game.cancel_free_route(*number, result);
+                check(gone(reception), "station routes set: the map's route cancelled: " + result);
+                rig.run(1.0);
+                check(game.set_route(id, {binding.signal_items[ix(stop)]}, result), "station routes set: the train's own route: " + result);
+                rig.run(3.0);
+                next = game.next_routes(id, false);
+                check(set_there(By::train), "station routes set: the train's own route is marked so");
+                if (!next.chain.empty()) {
+                    const auto* own = standing_from(one_route(next.chain[0]));
+                    const auto own_id = own ? own->id : sg::RouteInstanceId::none;
+                    const auto made_one = game.add_segment({.train = id, .route = next.chain[0].route, .reverse = next.chain[0].reverse, .reversed = next.rear_first}, error);
+                    rig.run(1.0);
+                    check(made_one && game.segments().size() == 1 && game.segments()[0].state == 1 && standing_from(one_route(next.chain[0])) &&
+                              standing_from(one_route(next.chain[0]))->id == own_id,
+                          "station routes set: a segment over it changes nothing: " + error);
+                    // And the train runs in by it, the segment gone behind it.
+                    bool on = false, past = false;
+                    if (game.traffic_go(id, true, error))
+                        for (int n = 0; n < 14000 && !past; ++n) {
+                            rig.step();
+                            on = on || (!game.segments().empty() && game.segments()[0].state == 3);
+                            past = on && standing_from(one_route(next.chain[0])) == nullptr;
+                        }
+                    check(on && past, "station routes set: the train runs in by it" + error);
+                }
             }
             game.remove_train(id, error);
             rig.run(1.0);

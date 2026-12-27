@@ -591,7 +591,37 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                     at += piece.to - piece.from;
                 }
             }
+            // No train on it yet: the one whose own way was laid over it since.
+            if (s.train == 0)
+                for (const auto& [id, way] : ways)
+                    if (id < 0xF0000000u && std::find(way.shared.begin(), way.shared.end(), inst.id) != way.shared.end()) s.train = id;
             if (!s.leg.spans.empty()) out.push_back(std::move(s));
+        }
+        return out;
+    }
+    [[nodiscard]] Stands stands_over(const simulation::RouteLeg& leg) const override {
+        Stands out;
+        const auto& in = infra();
+        const auto& st = state();
+        std::vector<sg::WaySpan> spans;
+        spans.reserve(leg.spans.size());
+        for (const auto& s : leg.spans) spans.push_back({s.node, s.from, s.to});
+        const auto way = sg::way_over(in, line->binding, spans, sg::RouteKind::train, false);
+        out.on_line = way.on_line();
+        std::vector<sg::RouteId> standing;
+        for (const auto& inst : st.routes)
+            if (ahead_of(inst) && in.at(inst.route).kind == sg::RouteKind::train) standing.push_back(inst.route);
+        for (const auto route : sg::standing_over(in, way, standing)) {
+            out.whole = true;
+            const auto inst = std::find_if(st.routes.begin(), st.routes.end(), [&](const sg::RouteInstance& i) { return i.route == route && ahead_of(i); });
+            bool of_way = false;
+            for (const auto& [id, w] : ways) {
+                const bool set = std::find(w.instances.begin(), w.instances.end(), inst->id) != w.instances.end();
+                if (!set && std::find(w.shared.begin(), w.shared.end(), inst->id) == w.shared.end()) continue;
+                of_way = of_way || set;
+                out.ways.push_back(id);
+            }
+            out.consoles = out.consoles || !of_way;
         }
         return out;
     }

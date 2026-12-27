@@ -938,6 +938,18 @@ A train's **head** and its **way** are two things.
     An empty list clears them. Numbers above 10000 are the interlocking's
     own routes (2026-12-26, `docs/server.md`), cancelled the same way; a
     console before it shows them by that number.
+- **`openrts_console_standing` (`0x45D7`, 2026-12-27)**, server → console
+  just before the `console_next_reply` (`0x45F9`) it belongs to: which of
+  the station routes a train can take stand set already (`docs/server.md`,
+  "Станционные маршруты"). u32 train, u8 1 the other way, as the reply's.
+  Then three lists, each u32 count and its routes: the marks (u32 the
+  route's ID, u8 1 from its end, u8 by whom: 1 the interlocking's consoles,
+  2 a map's route without a train, 3 the train's own); the chain of those
+  set one after another ahead of the train; the routes on from the chain's
+  end. A route of the last two is as in the reply, then u8 by whom (0: not
+  set). What follows is a later version's. Nothing stands: not sent. The
+  reply itself is as it was: consoles before it leave the package and work
+  as before.
 - **`openrts_console_segment_waits` (`0x45E0`, 2026-12-05)**, server →
   consoles with each `console_state`: why the queue's segments wait, those
   that do (`docs/server.md`, "Why it waits"). u32 count, then per segment

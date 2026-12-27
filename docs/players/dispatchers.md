@@ -37,7 +37,9 @@ What the dispatcher does at the console:
   An order on the calling-on signal is refused past a train signal that
   has no lunar-white lens ("signal ЧД has no invitation light").
 - **Station routes** from a list, like "Build a route" in the RTS server:
-  the routes the train can take next, and a queue.
+  the routes the train can take next, and a queue. A route set already
+  (from the АРМ or by another dispatcher) is in blue: a click gives it to
+  the train, and the list goes on from its end.
 - **Switches and signals:** throw a switch, lock it from the players, set
   a signal's aspect.
 - **Time and weather** for everyone.

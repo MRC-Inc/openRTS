@@ -1765,7 +1765,13 @@ void NetSession::apply(const net::ReceivedPackage& package, simulation::TrackNet
         if (auto answer = net::decode_console_route_answer(body)) route_answer_ = std::move(*answer);
         break;
     case P(net::Package::console_next_reply):
-        if (auto next = net::decode_console_next(body)) next_routes_ = std::move(*next);
+        if (auto next = net::decode_console_next(body)) {
+            next_routes_ = std::move(*next);
+            if (auto standing = std::exchange(next_standing_, std::nullopt)) net::take_console_standing(*next_routes_, std::move(*standing));
+        }
+        return;
+    case P(net::Package::openrts_console_standing):
+        next_standing_ = net::decode_console_standing(body);
         return;
     case P(net::Package::couple):
         if (const auto c = net::decode_couple(body)) coupled(*c, network, trains);

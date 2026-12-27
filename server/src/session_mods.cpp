@@ -252,7 +252,7 @@ std::vector<mods::StationRouteData> ModServer::station_routes(const std::string_
 }
 
 std::vector<mods::RouteChoiceData> ModServer::next(const std::uint32_t train, const bool back) const {
-    const auto next = game_.next_routes(train, back);
+    const auto next = game_.next_routes(train, back, false);
     std::vector<mods::RouteChoiceData> out;
     for (const auto& r : next.routes) {
         mods::RouteChoiceData d{.route = r.route,

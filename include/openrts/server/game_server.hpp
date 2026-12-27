@@ -820,7 +820,7 @@ public:
     struct FreeRouteSummary {
         std::uint32_t number{};
         std::string label;     // its number, start signal and end, as messages name it
-        std::uint32_t train{}; // the train that took it, 0 none yet
+        std::uint32_t train{}; // the train that took it (its cars on it, or its own route laid over it), 0 none yet
         RouteKind kind = RouteKind::train;
         simulation::RouteLeg leg;
         double from{}; // where along its way it is still held from (the train's trailing end)
@@ -904,6 +904,9 @@ public:
     // previous segment) and queued by its priority (0x41F520); each step
     // sets those whose turn it is (0x46A348). Its id, or why not.
     std::optional<std::uint32_t> add_segment(const SegmentRequest& request, std::string& error);
+    // Several one after another (the station routes standing ahead of the train and the one after them,
+    // one click): up to the first refused, `error` why. The last one queued.
+    std::optional<std::uint32_t> add_segments(const std::vector<SegmentRequest>& requests, std::string& error);
     // Cancelled (0x469C68): the train's route goes (to its previous
     // segment's end when it has one).
     bool cancel_segment(std::uint32_t id, std::string& error);
@@ -919,11 +922,31 @@ public:
         std::optional<std::uint32_t> after;    // the segment it follows, nothing from the train
     };
     [[nodiscard]] std::optional<NextFrom> next_from(std::uint32_t train, bool back) const;
+    // Whose route the whole way of a station route stands set by already, for train `train` to run
+    // (2026-12-27: a ДСП sets a route from the АРМ, a dispatcher at the map goes on from it): a ДСП's from
+    // his console or the automation's, one without a train set on a map, the train's own. Nobody's:
+    // some of it is not set, or it is another train's.
+    enum class StandsBy : std::uint8_t { nobody = 0, console = 1, map = 2, train = 3 };
+    [[nodiscard]] StandsBy route_stands(std::uint32_t train, const simulation::RouteLeg& leg) const;
+    // The station routes standing so one after another ahead of the train from `from` on, none of them
+    // behind another driven train; `end`: where the next one is looked for from (`from`, with none).
+    struct StandingRoute {
+        std::size_t route{}; // StationRoutes::routes() index
+        bool reverse = false;
+        double distance{};
+        StandsBy by = StandsBy::nobody;
+    };
+    struct StandingChain {
+        std::vector<StandingRoute> routes;
+        NextFrom end;
+    };
+    [[nodiscard]] StandingChain standing_chain(std::uint32_t train, const NextFrom& from) const;
     // The station routes the train can take next from there (as the
     // window's "Станционные маршруты" lists them: main tracks first, onto a
     // wrong track last, the nearest first between): a console's
-    // console_next answered.
-    [[nodiscard]] net::ConsoleNext next_routes(std::uint32_t train, bool back) const;
+    // console_next answered. `standing`: with those that stand set already marked, the standing chain
+    // and the routes on from its end.
+    [[nodiscard]] net::ConsoleNext next_routes(std::uint32_t train, bool back, bool standing = true) const;
     void set_admit(bool admit) noexcept { options_.admit = admit; }
     // Fast positions on or off (ServerOptions::fast_positions): the openRTS
     // players are told at once.
@@ -1039,11 +1062,20 @@ public:
         struct Standing {
             std::uint32_t id = 0;    // the interlocking's instance
             std::string label;       // the station, the route, who set it
-            std::uint32_t train = 0; // the train on it; 0: none yet
+            std::uint32_t train = 0; // the train on it, or whose way runs over it; 0: none yet
             RouteKind kind = RouteKind::train;
             simulation::RouteLeg leg; // what of it is still locked
         };
         [[nodiscard]] virtual std::vector<Standing> standing_routes() const { return {}; }
+        // Whether the whole of a way stands set by train routes locked now, each still free for a train
+        // coming to its signal (way.hpp, standing_over), and whose they are.
+        struct Stands {
+            bool on_line = false;            // the way is on the interlocking's track
+            bool whole = false;
+            bool consoles = false;           // one of them is no way's: a ДСП's from his console, the automation's
+            std::vector<std::uint32_t> ways; // the ways that set the others or run over any
+        };
+        [[nodiscard]] virtual Stands stands_over(const simulation::RouteLeg&) const { return {}; }
         // One of them cancelled the interlocking's way. False: no such one, or its train has come onto it.
         virtual bool cancel_standing(std::uint32_t, std::string&) { return false; }
         // Whether a train may not be put on a stretch of track now (`node`, m along it): a section
