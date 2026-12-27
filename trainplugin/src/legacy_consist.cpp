@@ -281,6 +281,15 @@ std::uint16_t aux_event(const std::string& name) {
     return 0;
 }
 
+// The host runs in another folder (dll_working_folder): an installation
+// given by a relative path would not be found from there.
+std::u16string absolute_text(const std::filesystem::path& path) {
+    if (path.empty() || path.is_absolute()) return path.u16string();
+    std::error_code ec;
+    const auto full = std::filesystem::absolute(path, ec);
+    return (ec ? path : full).u16string();
+}
+
 // A DLL named in an .eng, as RTS looks for it (0x56D9C8): next to the .eng,
 // then under TRAINS/TRAINSET and GLOBAL/LIB. Returns the real file.
 std::optional<std::filesystem::path> find_module(const core::Vfs& vfs, const std::filesystem::path& cache_root,
@@ -1297,7 +1306,7 @@ BuiltCar build_spec(const core::Vfs& vfs, const std::filesystem::path& cache_roo
             auto path = find_module(vfs, cache_root, car.file, e.library_module);
             if (!path) path = find_module64(vfs, cache_root, car.file, e.library_module);
             if (path) {
-                spec.module = path->u16string();
+                spec.module = absolute_text(*path);
                 out.dll = true;
             } else {
                 problems += "DLL not found: " + e.library_module + " (" + d.name + ")\n";
@@ -1330,7 +1339,7 @@ BuiltCar build_spec(const core::Vfs& vfs, const std::filesystem::path& cache_roo
             auto path = find_module(vfs, cache_root, car.file, a.module);
             if (!path) path = find_module64(vfs, cache_root, car.file, a.module);
             if (path) {
-                aux.module = path->u16string();
+                aux.module = absolute_text(*path);
                 out.aux_index.push_back(static_cast<std::int16_t>(spec.aux.size()));
                 spec.aux.push_back(std::move(aux));
             } else {
@@ -1495,7 +1504,7 @@ bool fit_car(const core::Vfs& vfs, const std::filesystem::path& cache_root, cons
             why = e.library_module;
             return false;
         }
-        built.spec.module = other->u16string();
+        built.spec.module = absolute_text(*other);
     }
     for (std::size_t k = 0; k < e.aux_libraries.size() && k < built.aux_index.size(); ++k) {
         if (built.aux_index[k] < 0) continue;
@@ -1503,7 +1512,7 @@ bool fit_car(const core::Vfs& vfs, const std::filesystem::path& cache_root, cons
         if (aux.stub || fits(aux.module)) continue;
         if (bits64) {
             if (const auto other = find_module64(vfs, cache_root, car.file, e.aux_libraries[k].module)) {
-                aux.module = other->u16string();
+                aux.module = absolute_text(*other);
                 continue;
             }
             if (!is_brakes_module(e.aux_libraries[k].module)) {
@@ -1527,6 +1536,22 @@ bool fit_car(const core::Vfs& vfs, const std::filesystem::path& cache_root, cons
 }
 
 } // namespace
+
+std::filesystem::path dll_working_folder(const core::Vfs& vfs, const std::filesystem::path& rts_root) {
+    std::error_code ec;
+    for (const auto& source : vfs.sources()) {
+        if (source.layer != core::VfsLayer::folder || source.archive || source.mount_point.key() != "trains") continue;
+        const auto trains = std::filesystem::absolute(source.location, ec);
+        const auto root = trains.parent_path();
+        const auto program = rts_root.empty() ? rts_root : std::filesystem::absolute(rts_root, ec);
+        for (const auto& folder : {program, root / "RTS", trains}) {
+            if (!folder.empty() && std::filesystem::is_directory(folder, ec)
+                && std::filesystem::equivalent(folder.parent_path(), root, ec))
+                return folder;
+        }
+    }
+    return {};
+}
 
 std::unique_ptr<LegacyConsist> LegacyConsist::create(const core::Vfs& vfs, const std::filesystem::path& cache_root,
                                                      std::vector<LegacyCar> cars,
@@ -1555,7 +1580,7 @@ std::unique_ptr<LegacyConsist> LegacyConsist::create(const core::Vfs& vfs, const
     // announces nothing).
     consist->savpe_beside_ = own_savpe_choice.load() && fitted && !consist->savpe_stubbed_;
     SetupRequest setup;
-    setup.rts_root = rts_root.u16string();
+    setup.rts_root = absolute_text(rts_root);
     setup.train_type = 1;
     bool any = false;
     std::string problems;
@@ -1617,7 +1642,8 @@ std::unique_ptr<LegacyConsist> LegacyConsist::create(const core::Vfs& vfs, const
         return nullptr;
     }
     std::string why;
-    consist->host_ = LegacyHost::start(&why, host_executable.empty() ? LegacyHost::default_executable(bits64) : host_executable);
+    consist->host_ = LegacyHost::start(&why, host_executable.empty() ? LegacyHost::default_executable(bits64) : host_executable,
+                                       dll_working_folder(vfs, rts_root));
     if (!consist->host_) {
         if (error) *error = why;
         return nullptr;

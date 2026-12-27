@@ -290,7 +290,13 @@ std::uint32_t LegacyCab::touched(const std::uint32_t id) const {
 
 void LegacyCab::take_log() {
     if (!driver_) return;
-    for (auto& line : driver_->take_log()) log(std::move(line));
+    // In the log file too: a library switched off after its crash was said in
+    // the DLL window alone (until 2026-12-27), so a log sent by a tester could
+    // not show it. What a DLL asks to open is the game's to say.
+    for (auto& line : driver_->take_log()) {
+        if (!line.starts_with("openrts-open: ")) std::cout << line << std::endl;
+        log(std::move(line));
+    }
 }
 
 std::unique_ptr<LegacyCab> LegacyCab::remote(Remote target, const std::size_t player) {

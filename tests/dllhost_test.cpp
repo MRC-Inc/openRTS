@@ -7,8 +7,12 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <random>
 #include <string>
 
+#include <openrts/core/installation.hpp>
 #include <openrts/trainplugin/legacy_consist.hpp>
 #include <openrts/trainplugin/legacy_host.hpp>
 
@@ -89,6 +93,66 @@ void key_bytes_checks() {
     check(bytes({"/", "-"}) == std::array<int, 4>{0xBF, 0, 0xBD, 0}, "/ and -");
 }
 
+// The DLLs' current directory: RTS's program folder in the installation,
+// from which they name its files (testers 2026-12-27: the autopilot's list
+// of lines, "../USAVPP_ROUTES", was looked for beside the game).
+void working_folder_checks(const std::filesystem::path& executable, const std::u16string& module) {
+    namespace fs = std::filesystem;
+    const auto work = fs::temp_directory_path() / ("openrts_dllhost_folder_" + std::to_string(std::random_device{}()));
+    fs::create_directories(work / "TRAINS" / "TRAINSET");
+    fs::create_directories(work / "FAKE_LISTS");
+    fs::create_directories(work / "elsewhere" / "deep");
+    std::ofstream(work / "FAKE_LISTS" / "line.txt") << "Stations 0";
+    const auto folder = [&](const fs::path& rts_root) {
+        core::Vfs vfs;
+        core::mount_installation(vfs, work, {});
+        return trainplugin::dll_working_folder(vfs, rts_root);
+    };
+    const auto same = [](const fs::path& a, const fs::path& b) {
+        std::error_code ec;
+        return a.is_absolute() && fs::equivalent(a, b, ec);
+    };
+    check(same(folder(work / "RTS"), work / "TRAINS"), "no RTS folder: TRAINS, as deep in the installation");
+    fs::create_directories(work / "RTS");
+    fs::create_directories(work / "Program");
+    check(same(folder({}), work / "RTS"), "RTS when no program folder is known");
+    check(same(folder(work), work / "RTS"), "rts1.exe in the installation itself: RTS, not a folder up");
+    check(same(folder(work / "elsewhere" / "deep"), work / "RTS"), "a program folder not beside TRAINS: RTS");
+    check(same(folder(work / "Program"), work / "Program"), "the program folder beside TRAINS under another name");
+    {
+        core::Vfs empty;
+        check(trainplugin::dll_working_folder(empty, work / "RTS").empty(), "no TRAINS on the disk: none");
+    }
+
+    // ALSNOn 10000 of the fake locomotive: it found the file.
+    const auto found = [&](const fs::path& where) {
+        std::string error;
+        auto host = trainplugin::LegacyHost::start(&error, executable, where);
+        if (!host) {
+            std::printf("host in %s: %s\n", where.string().c_str(), error.c_str());
+            return -1;
+        }
+        SetupRequest setup;
+        setup.cars = {loco(module)};
+        std::vector<ModuleReport> modules;
+        EnterRequest enter;
+        enter.car = 0;
+        enter.cars = {input(0)};
+        StepReply reply;
+        if (!host->setup(setup, modules) || !host->enter(enter, reply)) return -1;
+        StepRequest step;
+        step.dt = 0.05f;
+        step.cars = enter.cars;
+        if (!host->step(step, reply) || reply.cars.empty()) return -1;
+        return reply.cars[0].engine.alsn_on / 10000;
+    };
+    check(found(work / "RTS") == 1, "a file named from RTS's program folder is found");
+    check(found({}) == 0, "not from the game's own folder");
+    check(found(work / "gone") == 0, "a folder that is not there: the host starts all the same");
+    std::error_code ec;
+    fs::remove_all(work, ec);
+}
+
 int main(int argc, char** argv) {
     key_bytes_checks();
     if (argc < 3) {
@@ -105,6 +169,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     const auto module = std::filesystem::path(argv[2]).u16string();
+    working_folder_checks(argv[1], module);
 
     // Two engines joined by control cables, then a wagon.
     SetupRequest setup;

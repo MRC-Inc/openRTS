@@ -233,6 +233,9 @@ void __cdecl Run(ElectricEngine* eng, ElectricLocomotive* loco, unsigned state, 
     // ';' (VK_OEM_1) down, the game's gamepad's (StepRequest::pad_keys):
     // ALSNOn + 1000.
     if ((GetAsyncKeyState(0xBA) & 0x8000) != 0) eng->alsn_on += 1000;
+    // A file named from RTS's program folder, the host's current directory
+    // (LegacyHost::start): ALSNOn + 10000 when it is found.
+    if (GetFileAttributesW(L"../FAKE_LISTS/line.txt") != INVALID_FILE_ATTRIBUTES) eng->alsn_on += 10000;
     // openRTS's extension (openrts_ts.h): found in the host as a DLL finds
     // it, a destination for the train's boards and its own speed figure.
     static OpenRTS_TS ext{};

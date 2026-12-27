@@ -237,6 +237,12 @@ struct RecorderParameters {
 // recorder", "КПД-3", "УКБМ / МУ" or the brake parameter openRTS does not
 // know (BR_PPTID1, BR_334ID1...).
 [[nodiscard]] std::string brakes_dll_kept_reason(const formats::EngineDefinition& engine);
+// The folder the train's DLLs run in (LegacyHost::start), RTS's own: they
+// name some of the installation's files from it ("../USAVPP_ROUTES/...",
+// "../RTS_TAPES/..."), so it lies right in the installation, beside its
+// TRAINS: `rts_root` (the folder of rts1.exe) when it does, else RTS, else
+// TRAINS itself. Empty: `vfs` has no TRAINS on the disk.
+[[nodiscard]] std::filesystem::path dll_working_folder(const core::Vfs& vfs, const std::filesystem::path& rts_root);
 // mdd_Libraries/Brakes/ChangeStanc.bto: the КЛУБ's station names (upper case).
 [[nodiscard]] std::vector<std::pair<std::u16string, std::u16string>> load_klub_station_names(const core::Vfs& vfs);
 // The working cab's devices for step_cab_brakes, as its switches stand.

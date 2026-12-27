@@ -958,6 +958,11 @@ if(OPENRTS_TEST_ROOT AND TARGET openrts_dllhost32 AND TARGET openrts_train_check
     add_test(NAME openrts.content.dll_ep20_cabs COMMAND openrts_train_check "${OPENRTS_TEST_ROOT}"
         --dll mdd_EP20-063 mdd_EP20-063 --start on --air own
         --script "${CMAKE_CURRENT_SOURCE_DIR}/data/ep20_cabs.script" --seconds 11)
+    if(EXISTS "${OPENRTS_TEST_ROOT}/USAVPP_ROUTES")
+        add_test(NAME openrts.content.dll_ep20_autopilot_menu COMMAND openrts_train_check "${OPENRTS_TEST_ROOT}"
+            --dll mdd_EP20-077 mdd_EP20-077 --start on
+            --script "${CMAKE_CURRENT_SOURCE_DIR}/data/ep20_autopilot_menu.script" --seconds 43)
+    endif()
     # Changing ends on a six-car ED9M: the new cab's ЭПК key and КЛУБ.
     add_test(NAME openrts.content.dll_ed9m_change_ends COMMAND openrts_train_check "${OPENRTS_TEST_ROOT}"
         --dll mdd_ED9M-0060 mdd_ED9M-0060_G mdd_ED9M-0060_M mdd_ED9M-0060_P mdd_ED9M-0060_M mdd_ED9M-0060_MR mdd_ED9M-0060_GR

@@ -395,6 +395,16 @@ its `Run` returns (`dllhost/src/host.cpp`, `read_run`). Tests:
   keyboard (`StepRequest::keyboard`: its window not focused or minimised,
   or text typed in a field). Before 2026-11-30 the ЭР9П's horn blew with
   the game minimised.
+- **Files the DLLs name themselves.** Some open the installation's files by
+  a path from RTS's program folder, RTS's current directory: the
+  autopilot's lists of lines `../USAVPP_ROUTES/*.MUR`, the КЛУБ's train data
+  and the on-board recorder's tapes in `../RTS_TAPES`, the КЛУБ's station
+  names `../TRAINS/TRAINSET/mdd_Libraries/Brakes/ChangeStanc.bto`. The host
+  runs in that folder (`dll_working_folder`: the folder of `rts1.exe` beside
+  the installation's `TRAINS`, else `RTS`, else `TRAINS`), so they read and
+  write there, as under RTS. Until 2026-12-27 it ran in the game's own
+  folder: the ЭП20's autopilot found no lines, its library crashed at the
+  "1" of its menu and was switched off.
 - **Links and programs the DLLs open.** Some call SHELL32's
   `ShellExecuteA` / `W` (a web page, an online radio stream). The host
   points those imports at its own too: nothing is opened in the host; what
