@@ -695,18 +695,22 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
         return std::pair{Point{piece.a.x + ux * da, piece.a.y + uy * da}, Point{piece.b.x - ux * db, piece.b.y - uy * db}};
     };
     // No overhead wire (a tester 2026-12-27: «на всей протяжённости пути или участка штриховка синего
-    // цвета»): thin blue strokes aslant along the line and under it, out past its both edges, so that
-    // the line's own colour (occupied, a route) is read as ever. The strokes keep their step from the
-    // stretch's own start, whatever pieces the routes cut it into, and leave a switch's gap open.
+    // цвета», «рядом, а не поверх»): thin blue strokes aslant beside the line, all on its lower side (the
+    // tracks' numbers stand over them), clear of it, so that its own colour (occupied, a route) is read as
+    // ever. The strokes keep their step from the stretch's own start, whatever pieces the routes cut it
+    // into, and leave a switch's gap open.
     if (!layout.bare.empty()) {
         const ImU32 col = nodata_all ? mix(named("bare"), bg, 0.5f) : named("bare");
-        const float step = std::max(6.0f, U * 0.4f), reach = LW / 2 + std::max(3.0f, U * 0.18f), thick = std::max(1.4f, LW * 0.4f);
+        const float step = std::max(5.5f, U * 0.3f), thick = std::max(1.4f, LW * 0.4f);
+        const float near_edge = LW / 2 + std::max(1.5f, U * 0.06f) + thick / 2, far_edge = near_edge + std::max(3.5f, U * 0.2f);
         for (const auto& b : layout.bare) {
             const ImVec2 A = G(b.a), B = G(b.b);
             const float whole = length(B - A);
             if (whole <= 1.0f) continue;
             const ImVec2 u = (B - A) * (1.0f / whole);
-            const ImVec2 lean = ImVec2{u.x * 0.55f + u.y, u.y * 0.55f - u.x} * (reach * (u.x < 0.0f ? -1.0f : 1.0f));
+            ImVec2 down{-u.y, u.x}; // off the line to its lower side; of an upright one to the right
+            if (down.y < 0.0f || (std::abs(down.y) < 1e-6f && down.x < 0.0f)) down = down * -1.0f;
+            const ImVec2 lean = u * ((far_edge - near_edge) * (u.x < 0.0f ? -0.35f : 0.35f));
             const ImRect about{{std::min(A.x, B.x) - 1, std::min(A.y, B.y) - 1}, {std::max(A.x, B.x) + 1, std::max(A.y, B.y) + 1}};
             const auto strokes = [&](const ImVec2 P, const ImVec2 Q) {
                 // The part of the stretch this line lies on.
@@ -718,7 +722,7 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
                 to = std::min(to, whole);
                 for (float t = step * (std::ceil(from / step - 0.5f) + 0.5f); t <= to; t += step) {
                     const ImVec2 c = A + u * t;
-                    list->AddLine(c - lean, c + lean, col, thick);
+                    list->AddLine(c + down * near_edge + lean, c + down * far_edge - lean, col, thick);
                 }
             };
             for (const auto& d : drawn) {

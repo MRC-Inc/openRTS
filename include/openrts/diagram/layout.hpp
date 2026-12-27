@@ -107,7 +107,7 @@ struct DirectionMark {
 };
 
 // Where the station's tracks have no overhead wire: drawn as blue strokes
-// aslant along the line (a tester 2026-12-27). A real route's from its own
+// aslant beside the line (a tester 2026-12-27). A real route's from its own
 // files (signalling/route_wire.hpp); a layout that says nothing: unknown.
 enum class WireCover : std::uint8_t {
     unknown,

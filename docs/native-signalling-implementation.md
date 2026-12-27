@@ -1120,9 +1120,10 @@ panel's «Огни на месте» stays, larger. The screens are drawn so
 The tracks with no overhead wire (a tester, 2026-12-27: a console must
 mark them, «на всей протяжённости пути или участка штриховка синего
 цвета»): short blue strokes aslant along the track's line, over the whole
-of it that has no wire, under the line and out past both its edges, so
-that its own colour (occupied, a route, locked) and the lamps read as
-ever. A switch's gap stays a gap. Where the wire ends half-way along a
+of it that has no wire, beside the line and all on its lower side
+(«рядом, а не поверх»; the tracks' numbers stand over the lines), so that
+its own colour (occupied, a route, locked) and the lamps read as ever. A
+switch's gap stays a gap. Where the wire ends half-way along a
 track the strokes end there, by the drawn piece, not by the section. The
 wire is the game's: the route's `.electrodb`, its `Catenary` pieces, the
 same an engine has over it (docs/electrification.md);

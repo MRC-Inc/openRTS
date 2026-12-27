@@ -1477,8 +1477,8 @@ void legend_symbol(ImDrawList* list, const LegendItem& item, const ImRect& box, 
     } else if (k == "variant") { // a variant button: a white dot over the track
         list->AddLine({x0, y1 - 3}, {x1, y1 - 3}, track, lw);
         list->AddCircleFilled({(x0 + x1) / 2, y1 - 12}, 3.0f, col, 16);
-    } else if (k == "bare") { // a track with no overhead wire: the diagram's strokes under its line
-        for (float x = x0 + 4; x < x1; x += 8) list->AddLine({x - 3.1f, cy + 5.6f}, {x + 3.1f, cy - 5.6f}, col, 1.6f);
+    } else if (k == "bare") { // a track with no overhead wire: the diagram's strokes beside its line
+        for (float x = x0 + 4; x < x1; x += 7) list->AddLine({x + 1.9f, cy + lw / 2 + 2.4f}, {x - 1.9f, cy + lw / 2 + 7.8f}, col, 1.6f);
         list->AddLine({x0, cy}, {x1, cy}, track, lw);
     } else if (k == "diamond") { // a switch shared by two areas of control
         const ImVec2 c{(x0 + x1) / 2, cy};
