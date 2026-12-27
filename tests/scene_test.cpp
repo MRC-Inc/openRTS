@@ -551,7 +551,7 @@ void car_components() {
     cargo.restore({load});
     const auto cargo_text = json5::write(reflect::to_json5(cargo));
     check(cargo_text == R"({ loads: [{ cargo: 3, object: "", area: 1, volume: 12.5, mass: 20000, count: 1, )"
-                        R"(position: [0, 0, 0], extent: [0, 0, 0] }] })",
+                        R"(position: [0, 0, 0], extent: [0, 0, 0], whole: 0 }] })",
           "cargo: its loads, not how they are seen: " + cargo_text);
     simulation::CarCargo cargo_back;
     reflect::Reading cargo_reading;

@@ -4376,10 +4376,12 @@ void over_udp(const int protocol) {
     }
     auto network = switch_track();
     // Windows can keep ranges of UDP ports excluded (Hyper-V, WSL): a TCP port
-    // the system hands out may have its UDP number refused. Ask for another then.
+    // the system hands out may have its UDP number refused. Ask for another
+    // then: the ranges are a hundred ports wide, and the system hands its
+    // ports out one after another (32 tries stayed inside one, 2026-12-27).
     std::unique_ptr<server::TcpServer> listening;
     std::string error;
-    for (int attempt = 0; attempt < 32; ++attempt) {
+    for (int attempt = 0; attempt < 512; ++attempt) {
         auto candidate = std::make_unique<server::TcpServer>();
         candidate->set_protocol(protocol);
         if (!candidate->listen(0, error, true)) {
