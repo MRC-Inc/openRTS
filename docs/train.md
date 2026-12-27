@@ -72,7 +72,11 @@ Extend `docs/reverse/runtime-overview.md`, or a new `docs/reverse/train.md`:
     the tread (the first WHEELS* node of each name's axle height less the
     wheel's radius) on the rail head, 0.1..0.5 m; the radius is
     WheelRadius unless the drawn wheel's tread (`formats::shape_wheels`,
-    `RenderModel::wheel`) is off it by over 1.5 cm either way. The drawn
+    `RenderModel::wheel`) is off it by over 1.5 cm either way. A WHEELS*
+    node drawn smaller than a railway's wheel (a tread to 15 cm, up to 30 cm
+    high) is none (`formats::rail_wheel`): a passenger car's generator drive
+    is a pulley under the axles, and `tsrPass_Pavlovsk-kupe1` stood 10 cm
+    over the rails by its (testers 2026-12-27). The drawn
     tread, in the node's own space: the points near the vertical through
     the axle and near the horizontal, in 1 cm bands across the wheel; of
     the bands at 0.8 of the largest or more, the outermost (the flange,

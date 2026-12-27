@@ -481,6 +481,10 @@ void wheel_checks() {
     check(plane.drawn && near(plane.radius, 0.5), "a plane: its half height when WheelRadius is over 5 cm larger");
     check(!rail_radius(wheels[2], 0.52f).drawn, "a plane: WheelRadius within 5 cm kept");
     check(!rail_radius(wheels[0], 0.5f).drawn, "no wheel: WheelRadius");
+    // What a car stands on: not a generator drive's pulley (10 cm, a WHEELS*
+    // node under the axles); a node without a drawing may be a wheel.
+    check(rail_wheel(wheels[1]) && rail_wheel(wheels[2]) && rail_wheel(wheels[3]) && rail_wheel(wheels[0]), "wheels, a plane with one, nothing drawn");
+    check(!rail_wheel({.axle = 0.454f, .low = 0.352f, .high = 0.556f, .tread = 0.097f}), "a pulley is no wheel");
 }
 
 int main() {

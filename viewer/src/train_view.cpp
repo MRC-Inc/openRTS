@@ -1981,7 +1981,9 @@ void TrainView::fit_shapes(renderer::ModelLibrary& library) {
         // more of the same names further on, the far distance levels' own
         // (the ЭД4МК-0051's head car: a third set at 0.31 m against the
         // drawn 0.51 m; the lowest of all made it ride 0.2 m above the
-        // rails, testers 2026-11-29). The nearest level's come first.
+        // rails, testers 2026-11-29). The nearest level's come first. A
+        // generator drive's pulley is no wheel to stand on
+        // (formats::rail_wheel).
         std::vector<std::string> wheel_names;
         std::optional<float> lowest_axle, lowest_any;
         std::size_t axle_node = rig.nodes.size();
@@ -1993,7 +1995,8 @@ void TrainView::fit_shapes(renderer::ModelLibrary& library) {
                 lowest_any = lowest_any ? (std::min)(*lowest_any, y) : y;
                 if (std::find(wheel_names.begin(), wheel_names.end(), name) == wheel_names.end()) {
                     wheel_names.push_back(name);
-                    if (!lowest_axle || y < *lowest_axle) {
+                    const auto drawn = model->wheel(m);
+                    if ((!drawn || formats::rail_wheel(*drawn)) && (!lowest_axle || y < *lowest_axle)) {
                         lowest_axle = y;
                         axle_node = m;
                     }

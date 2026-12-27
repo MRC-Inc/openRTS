@@ -153,7 +153,8 @@ void consist_fit_look(ConsistCarLook& look, const assets::Model& rig, const std:
     std::set<std::int32_t> posed; // nodes something here or the game's motion places
 
     // The lift from the first node of each WHEELS* name (the nearest
-    // level's), the wheel's radius the file's or the drawn one's.
+    // level's) that is a wheel (formats::rail_wheel), the wheel's radius the
+    // file's or the drawn one's.
     std::vector<std::string> wheel_names;
     std::optional<float> lowest_axle, lowest_any;
     std::size_t axle_node = count;
@@ -165,7 +166,8 @@ void consist_fit_look(ConsistCarLook& look, const assets::Model& rig, const std:
             lowest_any = lowest_any ? (std::min)(*lowest_any, y) : y;
             if (std::find(wheel_names.begin(), wheel_names.end(), name) == wheel_names.end()) {
                 wheel_names.push_back(name);
-                if (!lowest_axle || y < *lowest_axle) {
+                const auto drawn = wheel ? wheel(m) : std::nullopt;
+                if ((!drawn || formats::rail_wheel(*drawn)) && (!lowest_axle || y < *lowest_axle)) {
                     lowest_axle = y;
                     axle_node = m;
                 }
