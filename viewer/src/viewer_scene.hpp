@@ -23,6 +23,7 @@
 #include <openrts/core/vfs.hpp>
 #include <openrts/editor/unsaved.hpp>
 #include <openrts/formats/activity.hpp>
+#include <openrts/formats/route_geo.hpp>
 #include <openrts/formats/route_world.hpp>
 #include <openrts/mods/objects.hpp>
 #include <openrts/mods/world_data.hpp>
@@ -384,6 +385,9 @@ public:
     // and light (`last`: this frame's last draw of them).
     virtual void set_screens_late(bool) {}
     virtual bool draw_screens_late(WGPURenderPassEncoder, const FrameView&, bool /*last*/ = true) { return false; }
+    // Where the route is on the globe (the map editor's project, tied to
+    // another place as it is edited): the sun's height, the mods' latitude.
+    virtual void set_route_geo(const formats::RouteGeo&) {}
     // The occlusion queries the main pass is begun with (nullptr: none).
     [[nodiscard]] virtual WGPUQuerySet occlusion_query_set() const { return nullptr; }
     // After the main pass ended, before the encoder is finished; and after

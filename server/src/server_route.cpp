@@ -210,6 +210,7 @@ std::unique_ptr<ServerRoute> ServerRoute::load(const std::filesystem::path& root
 
     const auto definition = formats::load_route_definition(r.vfs_, r.route_);
     r.route_id_ = definition.route_id.empty() ? folder : definition.route_id;
+    r.geo_ = formats::RouteGeo(definition.geo_anchor);
 
     std::string network_error;
     r.network_ = simulation::TrackNetwork::load(r.vfs_, r.route_, &network_error);

@@ -44,10 +44,12 @@ struct MstsDyntrackSection;
 struct MstsDyntrack;
 struct RouteEnvironmentEntry;
 struct Route;
+struct RouteAnchor;
 struct MstsWorldFile;
 void describe(reflect::Type<MstsWorldFile>& type);
 void describe(reflect::Type<RouteEnvironmentEntry>& type);
 void describe(reflect::Type<Route>& type);
+void describe(reflect::Type<RouteAnchor>& type);
 void describe(reflect::Type<MstsObject>& type);
 void describe(reflect::Type<MstsTrackItems>& type);
 void describe(reflect::Type<MstsSignalUnit>& type);
@@ -180,6 +182,20 @@ struct Route final : scene::ComponentOf<Route> {
     std::vector<std::string> mounted_routes;
     std::vector<std::string> other;
 };
+
+// Where the route is on the globe (docs/editor.md, stage 7), beside its
+// Route: a point of its own, a route place tied to a latitude and a
+// longitude (formats/route_geo.hpp), or MSTS's map said on purpose. A route
+// scene without one (every one written before it) lies on MSTS's map.
+enum class RouteMap : std::uint8_t { own, msts };
+struct RouteAnchor final : scene::ComponentOf<RouteAnchor> {
+    RouteMap map = RouteMap::own;
+    std::int32_t tile_x{}, tile_z{};
+    double x{}, z{}; // metres from the tile's centre
+    double latitude{}, longitude{};
+};
+// The route's point a scene has (nullopt: MSTS's map).
+[[nodiscard]] std::optional<formats::GeoAnchor> scene_geo_anchor(const scene::Scene& scene);
 
 // A .trk as the route's scene (one object with its Route), and the .trk's
 // bytes of a scene's Route (nullopt: no Route in it).

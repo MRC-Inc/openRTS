@@ -528,11 +528,13 @@ public:
     RouteScene(SceneContent content,
                core::VirtualPath route,
                const formats::RoutePosition origin,
+               const formats::RouteGeo& geo,
                std::vector<formats::RouteEnvironment> environments,
                std::unique_ptr<simulation::TrackNetwork> network)
         : content_(std::move(content)),
           route_(std::move(route)),
           origin_(origin),
+          geo_(geo),
           environments_(std::move(environments)) {
         if (network) track_.emplace(std::move(network), origin_);
         // A console's game: its window docks the АРМ's windows and has its fonts (arm_console.hpp).
@@ -1364,8 +1366,13 @@ public:
         if (sky_simulation_) {
             // openRTS's own sun: its colours steady in both (RTS's formula
             // would tint them), its height by a place on the map.
+            // A route with a point of its own on the globe: by its latitude.
             const bool own = environment_ == &builtin_environment();
-            const auto row = own ? renderer::rts::own_sky_row(camera_position.tile_z) : camera_position.tile_z;
+            const auto place = geo_.anchor() ? geo_.geo_point(camera_position.tile_x, camera_position.tile_z, camera_position.x, camera_position.z)
+                                             : std::nullopt;
+            const auto row = place ? renderer::rts::latitude_row(place->latitude)
+                             : own ? renderer::rts::own_sky_row(camera_position.tile_z)
+                                   : camera_position.tile_z;
             // The physically based path lights by the sun's steady colours
             // (rts_sky.cpp: RTS's leap about with the time of day).
             sky_state_ = sky_simulation_->update(clock.time_of_day_exact, clock.elapsed, row, clock.season, experimental_ || own);
@@ -1961,6 +1968,7 @@ public:
     }
 
     [[nodiscard]] std::optional<formats::RoutePosition> origin() const override { return origin_; }
+    void set_route_geo(const formats::RouteGeo& geo) override { geo_ = geo; }
 
     // Signal and train light glows where RTS draws its lights (0x408574):
     // after every object of passes -2..2, the glass included, and before the
@@ -2538,6 +2546,7 @@ public:
                 .signals = [this]() -> const simulation::SignalSystem* { return signals_ ? signals_->system() : nullptr; },
                 .signal_names = [this]() -> const std::map<std::uint32_t, std::string>* { return signals_ ? &signals_->item_names() : nullptr; },
                 .origin = origin_,
+                .geo = [this] { return geo_; },
                 .route = std::string(route_.filename()),
                 .networked = net_ != nullptr,
                 .server_trains = [this] {
@@ -3528,6 +3537,7 @@ private:
     std::future<bool> mounting_; // editor_route_built; before content_ goes
     core::VirtualPath route_;
     formats::RoutePosition origin_;
+    formats::RouteGeo geo_; // where the route is on the globe
     std::vector<formats::RouteEnvironment> environments_;
     std::map<std::string, formats::EnvironmentDefinition> loaded_environments_;
     std::optional<std::pair<renderer::rts::Season, renderer::rts::Weather>> conditions_;
@@ -5393,7 +5403,8 @@ SceneLoadResult load_route_scene(SceneContent content, const core::VirtualPath& 
             std::cout << trf("track retarders: %zu, their points %zu (not on the track %zu)", retarders.retarders, retarders.points, retarders.unplaced)
                       << '\n';
     }
-    return {.scene = std::make_unique<RouteScene>(std::move(content), route, *definition.start, definition.environments,
+    return {.scene = std::make_unique<RouteScene>(std::move(content), route, *definition.start,
+                                                  formats::RouteGeo(definition.geo_anchor), definition.environments,
                                                   std::move(network))};
 }
 

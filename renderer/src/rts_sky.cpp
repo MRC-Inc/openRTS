@@ -1,5 +1,7 @@
 #include <openrts/renderer/rts_sky.hpp>
 
+#include <openrts/formats/msts_geo.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -73,6 +75,12 @@ double route_latitude(const std::int32_t tile_z, const double z) {
 std::int32_t own_sky_row(const std::int32_t tile_z) {
     constexpr std::int32_t fifty_north = 14848;
     return std::abs(route_latitude(tile_z)) < 75.0 ? tile_z : fifty_north;
+}
+
+std::int32_t latitude_row(const double latitude) {
+    // By the map's middle meridian, never off it.
+    const auto place = formats::msts_route_position(std::clamp(latitude, -89.0, 89.0), 30.0);
+    return place ? place->tile_z : own_sky_row(0);
 }
 
 SatelliteState evaluate_satellite(const formats::SkySatellite& satellite,

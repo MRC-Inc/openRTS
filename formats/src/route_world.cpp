@@ -43,6 +43,24 @@ using detail::Tokenizer;
     };
 }
 
+// `ORTSGeoAnchor ( tile_x tile_z x z latitude longitude )` after its opening
+// bracket, to its closing one: nullopt when a number is missing, wrong or
+// out of range.
+[[nodiscard]] std::optional<GeoAnchor> read_geo_anchor(Tokenizer& tokens) {
+    std::vector<std::string> words;
+    while (const auto word = tokens.next()) {
+        if (*word == ")") break;
+        if (*word == "(") tokens.skip_block();
+        else words.push_back(*word);
+    }
+    if (words.size() < 6) return std::nullopt;
+    const auto tile_x = parse_integer<std::int32_t>(words[0]), tile_z = parse_integer<std::int32_t>(words[1]);
+    const auto x = parse_double(words[2]), z = parse_double(words[3]), latitude = parse_double(words[4]), longitude = parse_double(words[5]);
+    if (!tile_x || !tile_z || !x || !z || !latitude || !longitude) return std::nullopt;
+    const GeoAnchor anchor{.tile_x = *tile_x, .tile_z = *tile_z, .x = *x, .z = *z, .latitude = *latitude, .longitude = *longitude};
+    return anchor.valid() ? std::optional(anchor) : std::nullopt;
+}
+
 // Reads `Environment ( SpringClear ( file.env ) ... )` after its opening bracket.
 void read_environments(Tokenizer& tokens, std::vector<RouteEnvironment>& environments) {
     while (const auto token = tokens.next()) {
@@ -495,6 +513,8 @@ RouteDefinition parse_route_definition(const std::string_view trk_bytes) {
                 if (*name != "(" && !name->empty()) result.mounted_routes.push_back(*name);
                 tokens.skip_block();
             }
+        } else if (equals_ignore_case(*key, "ORTSGeoAnchor") && tokens.open_block()) {
+            result.geo_anchor = read_geo_anchor(tokens);
         }
     }
 

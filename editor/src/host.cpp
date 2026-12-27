@@ -1394,6 +1394,8 @@ struct Host::Impl {
             mcp::set_member(brush, "mode", mcp::string_value(modes[static_cast<std::size_t>(ground.mode())]));
             mcp::set_member(brush, "new_tile_height", number(ground.new_tile_height));
             mcp::set_member(brush, "trash_items", number(static_cast<double>(ground.trash().size())));
+            for (auto& [name, value] : brush.members)
+                if (name == "geodata") mcp::set_member(value, "place", ground.geodata_place());
             mcp::set_member(state, "terrain", std::move(brush));
         }
         if (project.project()) {
@@ -3342,7 +3344,8 @@ void Host::begin_frame(const FrameState& state) {
     impl.overlays.update({.frame = &impl.frame,
                           .bridge = &impl.bridge,
                           .project = impl.project.project() ? &*impl.project.project() : nullptr,
-                          .shown = impl.show.overlays});
+                          .shown = impl.show.overlays,
+                          .geo = impl.terrain.route_geo()});
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     impl.menu_bar();
     impl.toolbar(viewport);
@@ -3707,6 +3710,11 @@ bool Host::may_close() {
     impl_->ask_ends = true;
     impl_->ask_close = true;
     return false;
+}
+
+std::optional<formats::RouteGeo> Host::route_geo() const {
+    if (!impl_->project.project()) return std::nullopt;
+    return impl_->terrain.route_geo();
 }
 
 UndoStack* Host::shared_undo() noexcept {

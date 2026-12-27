@@ -227,6 +227,21 @@ The start menu's "Mods" tab shows what lies in `MODS_OPENRTS` and what
 
 The running game keeps the mods it started with.
 
+### Where a route is on the globe (2026-12-27)
+
+A route made in the map editor may say it in its `.trk`, openRTS's own
+block (RTS skips it):
+
+```
+ORTSGeoAnchor ( 0 0 0 0 53.76 87.13 )
+```
+
+A tile (x, z), metres in it from its centre (east, north), and the
+latitude and longitude there (WGS 84 degrees, at most 85 north or south).
+The route lies round that point undistorted
+([editor.md](editor.md), stage 7). Without the block, or with a wrong one,
+the route is on MSTS's map of the world, as every RTS route is.
+
 ### Shared content a route mounts (path mounts, 2026-11-30)
 
 A route can use the shapes and textures of another folder of `ROUTES`

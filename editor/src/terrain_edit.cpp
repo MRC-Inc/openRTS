@@ -4,7 +4,6 @@
 #include <openrts/core/core.hpp>
 #include <openrts/core/json5.hpp>
 #include <openrts/core/virtual_path.hpp>
-#include <openrts/formats/msts_geo.hpp>
 #include <openrts/formats/png_file.hpp>
 #include <openrts/formats/terrain.hpp>
 #include <openrts/project/build.hpp>
@@ -1691,7 +1690,7 @@ std::optional<std::pair<double, double>> heightmap_pixel(const HeightmapSettings
         return std::pair{(point.x - settings.corner.x) / step, (settings.corner.z - point.z) / step};
     }
     const auto place = route_position(point);
-    const auto geo = formats::msts_geo_point(place.tile_x, place.tile_z, place.x, place.z);
+    const auto geo = settings.geo.geo_point(place.tile_x, place.tile_z, place.x, place.z);
     if (!geo || settings.east == settings.west || settings.north == settings.south) return std::nullopt;
     return std::pair{(geo->longitude - settings.west) / (settings.east - settings.west) * (image.width - 1.0),
                      (settings.north - geo->latitude) / (settings.north - settings.south) * (image.height - 1.0)};
@@ -1704,7 +1703,7 @@ std::optional<RouteArea> heightmap_area(const HeightmapSettings& settings, const
         return RouteArea{settings.corner.x, settings.corner.z - (image.height - 1.0) * step, settings.corner.x + (image.width - 1.0) * step,
                          settings.corner.z};
     }
-    // Its edges' points on the routes' map (curved there): the box round them.
+    // Its edges' points on the route's map (curved there): the box round them.
     std::optional<RouteArea> area;
     constexpr int steps = 32;
     for (int side = 0; side < 4; ++side)
@@ -1717,7 +1716,7 @@ std::optional<RouteArea> heightmap_area(const HeightmapSettings& settings, const
             case 2: latitude = settings.south + (settings.north - settings.south) * t, longitude = settings.west; break;
             default: latitude = settings.south + (settings.north - settings.south) * t, longitude = settings.east; break;
             }
-            const auto place = formats::msts_route_position(latitude, longitude);
+            const auto place = settings.geo.route_position(latitude, longitude);
             if (!place) return std::nullopt;
             const auto point = route_point(*place);
             if (!area) area = RouteArea{point.x, point.z, point.x, point.z};
@@ -1733,7 +1732,7 @@ bool TerrainEdit::heightmap(const HeightmapSettings& settings, const HeightmapIm
                             std::string& error) {
     const auto area = heightmap_area(settings, image);
     if (!area) {
-        error = "The heightmap's corners are off MSTS's map";
+        error = "The heightmap's corners are off the project's map";
         return false;
     }
     if (image.values.size() != static_cast<std::size_t>(image.width) * image.height) {
@@ -1832,14 +1831,14 @@ bool TerrainEdit::heightmap(const HeightmapSettings& settings, const HeightmapIm
                 }
         }
     // A sample's place on the globe (by latitude and longitude): from a
-    // lattice of each tile's places every 16 samples (MSTS's map is smooth
-    // over 32 m, and the projection per sample took seconds for many tiles),
+    // lattice of each tile's places every 16 samples (the route's map is
+    // smooth over 32 m, and the projection per sample took seconds for many tiles),
     // exactly where the lattice has none.
     constexpr std::int64_t lattice_step = 16, lattice_side = cells / lattice_step + 1;
     std::vector<std::optional<formats::GeoPoint>> lattice;
-    const auto geo_exact = [](const RoutePoint& point) {
+    const auto geo_exact = [&settings](const RoutePoint& point) {
         const auto place = route_position(point);
-        return formats::msts_geo_point(place.tile_x, place.tile_z, place.x, place.z);
+        return settings.geo.geo_point(place.tile_x, place.tile_z, place.x, place.z);
     };
     const auto make_lattice = [&](const TerrainKey& key) {
         lattice.assign(static_cast<std::size_t>(lattice_side * lattice_side), std::nullopt);

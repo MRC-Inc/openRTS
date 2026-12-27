@@ -11,6 +11,7 @@
 
 #include <openrts/editor/world.hpp>
 #include <openrts/formats/car_place.hpp>
+#include <openrts/formats/route_geo.hpp>
 #include <openrts/formats/route_world.hpp>
 #include <openrts/formats/train_path.hpp>
 #include <openrts/mcp/endpoint.hpp>
@@ -563,6 +564,9 @@ public:
     // The undo stack, while a project is open (the inspector's lamps' steps
     // go on it too); none without one.
     [[nodiscard]] UndoStack* shared_undo() noexcept;
+    // Where the open project is on the globe, as it is edited (nullopt: no
+    // project is open).
+    [[nodiscard]] std::optional<formats::RouteGeo> route_geo() const;
     // "MCP: off" / "MCP: waiting for a client (port N)" / ..., translated.
     [[nodiscard]] std::string mcp_status() const;
     [[nodiscard]] std::uint16_t mcp_port() const;

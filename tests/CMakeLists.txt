@@ -519,6 +519,12 @@ openrts_configure_target(openrts_world_parse_test)
 target_link_libraries(openrts_world_parse_test PRIVATE openrts_formats)
 add_test(NAME openrts.world_parse COMMAND openrts_world_parse_test)
 
+# Where a route is on the globe: its own point's projection, MSTS's map, the .trk's block.
+add_executable(openrts_route_geo_test route_geo_test.cpp)
+openrts_configure_target(openrts_route_geo_test)
+target_link_libraries(openrts_route_geo_test PRIVATE openrts_formats)
+add_test(NAME openrts.route_geo COMMAND openrts_route_geo_test)
+
 add_executable(openrts_cargo_test cargo_test.cpp)
 openrts_configure_target(openrts_cargo_test)
 target_link_libraries(openrts_cargo_test PRIVATE openrts_formats)

@@ -274,6 +274,13 @@ constexpr TextPair texts[] = {
     {"Electrified", "Электрифицирован"},
     {"Mounted routes", "Подключённые маршруты"},
     {"Other .trk blocks", "Прочие блоки .trk"},
+    {"Tied by", "Привязка"},
+    {"own_point", "своя точка"},
+    {"msts_map", "карта MSTS"},
+    {"X in the tile", "X в тайле"},
+    {"Z in the tile", "Z в тайле"},
+    {"Latitude", "Широта"},
+    {"Longitude", "Долгота"},
     // A track piece's elements (track/src/piece.cpp).
     {"straight", "прямая"},
     {"arc", "дуга"},

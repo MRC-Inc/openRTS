@@ -10,7 +10,6 @@
 #include <openrts/core/core.hpp>
 #include <openrts/core/json5.hpp>
 #include <openrts/core/vfs.hpp>
-#include <openrts/formats/msts_geo.hpp>
 #include <openrts/formats/terrain.hpp>
 #include <openrts/formats/track_database.hpp>
 #include <openrts/project/files.hpp>
@@ -209,6 +208,7 @@ void TerrainTools::attach() {
         height_taken_ = false;
         height_typed_ = false;
         restored_pending_.clear();
+        geodata_forget();
     } else {
         // The same project, the route read again (built): the tiles not
         // changed read again when next asked.
@@ -782,6 +782,11 @@ bool TerrainTools::preview_heightmap(const HeightmapSettings& settings, const bo
         error = "a stroke is under way";
         return false;
     }
+    // The import writes no place of its own (relief from geodata does).
+    if (settings.geographic && place_open()) {
+        error = tr("The project has no place on the globe yet: give it one in \"Real relief: choose on a map\", \"Change...\".");
+        return false;
+    }
     auto image = read_heightmap(settings, error);
     if (!image) return false;
     mask_.reset();
@@ -791,7 +796,9 @@ bool TerrainTools::preview_heightmap(const HeightmapSettings& settings, const bo
     }
     // A file's heightmap over the geodata's relief shown: no longer that.
     geo_->shown.reset();
-    return preview_image(settings, std::move(*image), make_tiles, error);
+    auto placed = settings;
+    placed.geo = route_geo();
+    return preview_image(placed, std::move(*image), make_tiles, error);
 }
 
 bool TerrainTools::preview_image(const HeightmapSettings& settings, HeightmapImage image, const bool make_tiles, std::string& error) {

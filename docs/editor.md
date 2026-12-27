@@ -1648,8 +1648,10 @@ GeoTIFF and HGT: stage 7 (relief from elevation data, built 2026-12-21).
 - **Importing a heightmap:** PNG16 (grey) or RAW16 (width and height, 0
   for a square; byte order). Placed by the route's coordinates (its
   north-west pixel's tile and metres, metres between pixels, or "The
-  corner where the brush is") or by its edges' latitude and longitude
-  (`formats/msts_geo.*`, MSTS's Goode projection both ways). A unit's
+  corner where the brush is") or by its edges' latitude and longitude, on
+  the route as the project lies on the globe (`formats/route_geo.*`: its
+  own point, or MSTS's map; stage 7). A new project with no place yet
+  refuses it and says where to give it one. A unit's
   metres and an offset (the window shows what 0 and 65535 become);
   replace, add, the higher, the lower, or a mask (a grey PNG lying as
   the image); a feather fading it in from its edges; Catmull-Rom bicubic
@@ -1907,8 +1909,9 @@ Each overlay has its own opacity and order.
   roof, as on the ground). The editor works out a picture for each of
   the 3 × 3 terrain tiles round the Edit camera (1024² texels, 2 m each,
   premultiplied, with mip levels) on a thread of its own, pixel by pixel
-  in 16-texel blocks: a route point → latitude and longitude by MSTS's
-  Goode map (`formats/msts_geo.*`) → the image's pixel (pins, or the
+  in 16-texel blocks: a route point → latitude and longitude by the
+  project's place on the globe (`formats/route_geo.*`, stage 7; worked out
+  anew when it changes) → the image's pixel (pins, or the
   corners by Mercator or degrees) or a map tile's (Web Mercator, the
   finest zoom whose tiles are in memory for the block). The viewer
   (`viewer/src/editor_overlay_decal.*`) keeps them in a texture array of
@@ -4232,9 +4235,61 @@ file and the build: `scene.md`.
 Already there before (3.3, 3.4): PNG16/RAW16 heightmaps placed by the
 route's coordinates or by latitude and longitude, a multiplier, an
 offset, blending, a preview, undo, tiles made where there is no ground;
-overlays of one's own images and OSM's tiles. The tiles themselves are
-tied to the Earth (MSTS's Goode projection, `formats/msts_geo`), so a
-project always knows where it is.
+overlays of one's own images and OSM's tiles. The tiles themselves were
+tied to the Earth by MSTS's Goode projection (`formats/msts_geo`); since
+2026-12-27 a project has a place of its own (below).
+
+**Built 2026-12-27: the project's own place on the globe, undistorted**
+(testers: the farther from one fixed point, the more the relief and the
+satellite picture were pulled out of shape; the relief lay on tiles past
+10,000 while the view stayed at zero).
+
+- **Why.** MSTS's map keeps north up only by its central meridian, 30° E,
+  and stretches lengths: at 55° N a tile is 2.3 km north to south and
+  1.8 km east to west, near Novokuznetsk also a parallelogram whose sides
+  lean 27° off north. Its tile numbers are in the thousands, a new project
+  begins at 0, 0.
+- **What.** A route lies on the globe either by MSTS's map (every RTS
+  and MSTS route, every project made of one) or by **a point of its own**:
+  a tile and metres in it tied to a latitude and a longitude (WGS 84).
+  Round that point the oblique stereographic projection (EPSG's method
+  9809, by way of the conformal sphere, scale 1): a metre of the route is
+  a metre of the ground, north is up, angles hold everywhere; lengths grow
+  by 0.006 % 100 km away, 0.06 % at 300 km. Past 1000 km nothing.
+  `formats/route_geo.hpp`: `ObliqueStereographic`, `RouteGeo`.
+- **A new project.** The first click on the map (or the middle of the
+  first box) is where its start tile 0, 0 goes; the relief is placed there,
+  where the view is already. The place is written in the same step of the
+  undo as the relief: undone, both go. The next piece, the overlays, a
+  heightmap by degrees and a click on a tile in the picture go by it.
+- **The map window's top line** says where the project is tied ("Tied to
+  the globe: tile 0, 0 at 53.7600, 87.1300"), and an orange mark on the map
+  shows the point. "Change...": a point of its own or MSTS's map, the
+  tile, the latitude and longitude of its middle in one field (as a web map
+  copies them), or "Pick it on the map". One step of the undo. The ground
+  already placed stays on its tiles.
+- **Older projects** with ground, or a start, on MSTS's map (v0.79.0's
+  relief) stay on it; "Change..." offers the place the tile under the view
+  has there.
+- **Where it is kept.** The route's scene: a component `RouteAnchor`
+  ("Place on the globe") beside `Route` (`map` own_point or msts_map,
+  `tile_x`, `tile_z`, `x`, `z`, `latitude`, `longitude`). A scene without
+  it is on MSTS's map and is written as before. The build writes the
+  `.trk`'s own block `ORTSGeoAnchor` ([vfs.md](vfs.md)); RTS and other
+  readers skip it.
+- **Who goes by it:** relief, heightmaps by degrees, the overlays, the
+  map; in the game the sun's height and the mods' `World.ToLatLon` (the
+  server's too). Nothing of it goes over the network: every player reads
+  the same route.
+- **The map keeps its place in the window:** the lines and the open
+  sections over it take half of the window at most and scroll past that.
+- Relief is not loaded across the 180th meridian (one line says so).
+- **Tests:** `route_geo` (EPSG's published example to a millimetre; there
+  and back, scale and angles at the point and 100 km away, the south, 180°;
+  the `.trk` block), `editor_dem` (a new project: heights at known metres
+  against the ellipsoid's, the undo, a second piece, the build read back;
+  a project on MSTS's map as before), `editor_overlay`, `world_scene`,
+  `rts_sky`.
 
 **Built 2026-12-21: relief from elevation data, nothing to download by
 hand** (testers could not make PNG16 heightmaps).
@@ -4251,12 +4306,13 @@ hand** (testers could not make PNG16 heightmaps).
   (one line: the heights from and to); "Apply" makes the tiles missing
   and sets the heights, one step of the undo ("Relief from geodata").
   Progress and errors in one line of plain words.
-- **An empty project:** the place chosen becomes where its ground is: the
-  relief's middle tile is the project's start (`project.json5`
-  `start_tile`, the route scene's start in the same step of the undo).
-  When it is too far from the route shown to be seen there, the window
-  says so and offers "Save, build and open the route there" (the editor
-  starts again on it).
+- **An empty project:** the place chosen becomes its start tile's (above).
+  On MSTS's map (chosen on purpose, or an RTS route's project) the relief
+  goes to that map's tiles: its middle tile becomes the project's start
+  (`project.json5` `start_tile`, the route scene's start in the same step
+  of the undo), and when it is too far from the route shown to be seen
+  there, the window says so and offers "Save, build and open the route
+  there" (the editor starts again on it).
 - **The Ground window's mode "Real relief (click the tiles)":** a click on a tile
   in the Edit picture, or a drag over several (as "Add ground"), loads
   their relief; a tile with no ground is made. The same preview and
@@ -4316,9 +4372,11 @@ hand** (testers could not make PNG16 heightmaps).
   box), the edge blend easing into the ground kept beside. A thread
   (`DemLoader`) with its progress and cancel.
 - **MCP:** `terrain_geodata` (action: load, status, apply, cancel, map,
-  open_there; tiles, box, clip, point, source, files, offset, multiplier,
-  smoothing, feather, fill_voids, cache); `set_tool` takes `terrain_mode`
-  geodata; `editor_state.terrain.geodata` holds the settings.
+  anchor, open_there; tiles, box, clip, point, map, tile, source, files,
+  offset, multiplier, smoothing, feather, fill_voids, cache); `anchor`
+  reads the project's place, or with `map` (own, msts), `tile` or `point`
+  sets it; `set_tool` takes `terrain_mode` geodata;
+  `editor_state.terrain.geodata` holds the settings and the `place`.
 - **Tests** (`editor_dem`, offline, made-up data): an HGT read and
   sampled; GeoTIFFs in UTM (north and south; strips and tiles; none,
   deflate, LZW; predictors) give the heights the same place's HGT does;
@@ -5107,6 +5165,8 @@ splines.
   fitting, `SectionTable` and pins move into `track/`, the Goode
   projection into `formats/msts_geo.hpp` (made for 3.3's heightmaps: a
   point's route place and back; the converter still has its own).
+- `formats/src/route_geo.cpp`: where a route is on the globe, by its own
+  point or MSTS's map (stage 7).
 - `editor/src/terrain_edit.cpp`, `terrain_tools.cpp` and
   `viewer/src/editor_brush_decal.cpp`: the terrain tools (3.3).
 - `editor/src/overlays.cpp`, `overlay_tools.cpp`,

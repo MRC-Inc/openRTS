@@ -6681,6 +6681,7 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
                 for (const auto& change : changes) streamed.push_back({change.tile_x, change.tile_z, change.uid, change.placement});
                 scene.apply_editor_changes(streamed);
             }
+            if (const auto geo = editor->route_geo()) scene.set_route_geo(*geo);
             // The ground (3.3): its tiles as the terrain tools have them,
             // given again after the route's files were read again (a build).
             for (const auto& update : editor->take_terrain_updates()) scene.apply_editor_terrain(update);

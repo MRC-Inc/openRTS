@@ -80,6 +80,7 @@ std::string component_title(const std::string_view name) {
         {"MstsPickup", "MSTS pickup"},
         {"MstsDyntrack", "MSTS dynamic track"},
         {"Route", "Route"},
+        {"RouteAnchor", "Place on the globe"},
         {"MstsWorldFile", "The .w file's other blocks"},
     };
     for (const auto& [key, title] : titles)
@@ -124,6 +125,7 @@ constexpr std::pair<std::string_view, look::Icon> component_icons[] = {
     {"MstsLink", look::Icon::pin},
     {"EditorState", look::Icon::eye},
     {"Route", look::Icon::globe},
+    {"RouteAnchor", look::Icon::globe},
     {"MstsWorldFile", look::Icon::file},
 };
 constexpr std::size_t object_icons = 21; // the first ones: what an object is
@@ -1106,6 +1108,7 @@ void ObjectsEditor::inspector() {
         for (const auto* type : registry.types()) {
             if (type->name == "Transform" || std::find(common.begin(), common.end(), type) != common.end()) continue;
             if (type->name == "Route" || type->name == "MstsWorldFile") continue; // the converter's
+            if (type->name == "RouteAnchor") continue; // the map window's (beside a Route)
             if (type->name == "Prefab" || type->name == "ModelLamp" || (part && type->name == "MstsLink")) continue; // the editor's
             if (ImGui::Selectable(look::label(component_icon(type->name), component_title(type->name).c_str()).c_str())) {
                 for (std::size_t i = 0; i < objects.size(); ++i) {

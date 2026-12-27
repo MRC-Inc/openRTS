@@ -29,6 +29,7 @@
 #include <vector>
 
 #include <openrts/assets/terrain_tile.hpp>
+#include <openrts/formats/route_geo.hpp>
 #include <openrts/formats/route_world.hpp>
 
 namespace openrts::editor {
@@ -302,8 +303,9 @@ struct HeightmapSettings {
     // Where it lies: by the route's coordinates (its north-west pixel at
     // `corner`, `spacing` metres between pixels), or (geographic) by its
     // corners' latitude and longitude (degrees; the edge pixels' centres on
-    // them), MSTS's map (formats/msts_geo.hpp).
+    // them), on the route as it lies on the globe (`geo`).
     bool geographic = false;
+    formats::RouteGeo geo;
     RoutePoint corner;
     double spacing = 2.0;
     double north = 0.0, south = 0.0, west = 0.0, east = 0.0;
@@ -340,7 +342,7 @@ struct HeightmapImage {
 // top-left one's centre, the edges held.
 [[nodiscard]] double sample_bicubic(const HeightmapImage& image, double px, double py) noexcept;
 // Where a route point falls in the image (pixels from its top-left
-// pixel's centre); nullopt off MSTS's map.
+// pixel's centre); nullopt off the route's map.
 [[nodiscard]] std::optional<std::pair<double, double>> heightmap_pixel(const HeightmapSettings& settings, const HeightmapImage& image,
                                                                       const RoutePoint& point);
 // The route's rectangle it covers (metres from tile (0, 0)'s centre): west,

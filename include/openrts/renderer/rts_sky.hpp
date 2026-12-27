@@ -92,6 +92,9 @@ private:
 // route of the map editor begins at tile 0, which is the south pole: its
 // sun stayed 10° up all day.
 [[nodiscard]] std::int32_t own_sky_row(std::int32_t tile_z);
+// The tile row a latitude has on that map: the sun of a route that lies on
+// the globe by a point of its own (formats/route_geo.hpp).
+[[nodiscard]] std::int32_t latitude_row(double latitude);
 
 // Pure parts, exposed for tests.
 [[nodiscard]] SatelliteState evaluate_satellite(const formats::SkySatellite& satellite,

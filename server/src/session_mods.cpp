@@ -285,7 +285,7 @@ std::optional<double> ModServer::ground_height(const double x, const double z) c
 }
 
 std::optional<std::pair<double, double>> ModServer::lat_lon(const mods::Point& point) const {
-    return mods::engine::lat_lon(point);
+    return mods::engine::lat_lon(point, route_.geo());
 }
 
 bool ModServer::message(const std::uint64_t player, const std::string& text, const std::string&, std::string& error) {

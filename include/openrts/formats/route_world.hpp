@@ -27,6 +27,21 @@ struct RoutePosition {
     double z{};
 };
 
+// A route point tied to its place on the globe (route_geo.hpp): the route's
+// map lies round it, undistorted near it. A route without one lies on
+// MSTS's map of the world (msts_geo.hpp).
+struct GeoAnchor {
+    std::int32_t tile_x{};
+    std::int32_t tile_z{};
+    double x{}; // metres from the tile's centre, east and north
+    double z{};
+    double latitude{}; // degrees (WGS 84), + north
+    double longitude{}; // + east
+    static constexpr double most_latitude = 85.0;
+    [[nodiscard]] bool valid() const noexcept;
+    bool operator==(const GeoAnchor&) const = default;
+};
+
 // One entry of the .trk Environment block, e.g. SummerClear -> sun.env.
 struct RouteEnvironment {
     std::string condition;
@@ -55,6 +70,9 @@ struct RouteDefinition {
     // converter's shared ZDS_General: the game's library converted once;
     // routes that do not mount it never see it). RTS skips the token.
     std::vector<std::string> mounted_routes;
+    // ORTSGeoAnchor ( tile_x tile_z x z latitude longitude ), openRTS's own:
+    // where the route is on the globe. None: MSTS's map. RTS skips the token.
+    std::optional<GeoAnchor> geo_anchor;
     std::string error;
     [[nodiscard]] bool ok() const noexcept { return error.empty(); }
 };

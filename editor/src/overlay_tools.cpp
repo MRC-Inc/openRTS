@@ -123,6 +123,7 @@ void OverlayTools::publish() {
     for (const auto& o : overlays_)
         if (o.shown) snapshot->overlays.push_back(o);
     snapshot->root = root_;
+    snapshot->geo = geo_;
     {
         const std::lock_guard lock(mutex_);
         snapshot->version = snapshot_ ? snapshot_->version + 1 : 1;
@@ -136,6 +137,16 @@ void OverlayTools::update(const OverlayFrame& frame) {
     frame_ = frame;
     const fs::path root = frame.project ? frame.project->root : fs::path{};
     const double now = ImGui::GetCurrentContext() ? ImGui::GetTime() : 0.0;
+    // The project tied to another place: none of the pictures holds.
+    if (!(frame.geo == geo_)) {
+        geo_ = frame.geo;
+        {
+            const std::lock_guard lock(mutex_);
+            pictures_.clear();
+        }
+        last_want_ = -1.0;
+        if (root == root_) publish();
+    }
     if (root != root_) {
         root_ = root;
         folder_ = root.empty() ? fs::path{} : root / "Overlays";
@@ -178,6 +189,7 @@ void OverlayTools::update(const OverlayFrame& frame) {
     if (now - last_want_ > 0.3 || now < last_want_) {
         last_want_ = now;
         OverlayView view;
+        view.geo = geo_;
         view.eye = eye;
         view.eye_height = camera.origin.y + camera.eye.y;
         view.ground = view.eye_height - 2.0;
@@ -197,7 +209,7 @@ void OverlayTools::update(const OverlayFrame& frame) {
     if (!arrived.empty()) {
         const std::lock_guard lock(mutex_);
         for (const auto& tile : wanted_) {
-            const auto box = terrain_tile_box(tile.first, tile.second);
+            const auto box = terrain_tile_box(geo_, tile.first, tile.second);
             if (!box) continue;
             for (const auto& [_, key] : arrived)
                 if (boxes_meet(*box, map_tile_box(key))) {
@@ -287,7 +299,7 @@ bool OverlayTools::work_one() {
         }
         layers.push_back(std::move(layer));
     }
-    auto pixels = overlay_picture(tile.first, tile.second, picture_size_, layers);
+    auto pixels = overlay_picture(snapshot->geo, tile.first, tile.second, picture_size_, layers);
     std::shared_ptr<OverlayPicture> picture;
     bool any = false;
     for (std::size_t i = 3; i < pixels.size() && !any; i += 4) any = pixels[i] != 0;

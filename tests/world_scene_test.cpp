@@ -196,6 +196,31 @@ void route_file_check(const core::Vfs& vfs, const core::VirtualPath& route) {
     ++routes_checked;
 }
 
+// Where a route is on the globe: MSTS's map leaves its scene as it was
+// written before; its own point goes through the scene and the .trk; MSTS's
+// map said on purpose is none; one that is no good neither.
+void anchor_checks() {
+    formats::RouteDefinition route;
+    route.route_id = route.name = "A";
+    route.start = formats::RoutePosition{.tile_x = 3, .tile_z = 4};
+    const auto plain = assets::route_to_scene(route, "A.trk", {});
+    check(scene::save_scene(*plain).find("RouteAnchor") == std::string::npos && !assets::scene_geo_anchor(*plain), "no place: nothing written of it");
+    route.geo_anchor = formats::GeoAnchor{.tile_x = 3, .tile_z = 4, .x = 1.5, .z = -20.0, .latitude = 53.76, .longitude = -87.13};
+    const auto tied = assets::route_to_scene(route, "A.trk", {});
+    const auto loaded = scene::load_scene(scene::save_scene(*tied), assets::world_registry());
+    check(loaded.ok() && assets::scene_geo_anchor(*loaded.scene) == route.geo_anchor, "its point through the scene: " + loaded.error);
+    if (!loaded.ok()) return;
+    const auto file = assets::scene_route_file(*loaded.scene);
+    check(file && formats::parse_route_definition(file->bytes).geo_anchor == route.geo_anchor, "and into the .trk");
+    for (auto* root : loaded.scene->roots())
+        if (auto* a = root->get<assets::RouteAnchor>()) a->map = assets::RouteMap::msts;
+    const auto off = assets::scene_route_file(*loaded.scene);
+    check(!assets::scene_geo_anchor(*loaded.scene) && off && !formats::parse_route_definition(off->bytes).geo_anchor, "MSTS's map on purpose");
+    for (auto* root : loaded.scene->roots())
+        if (auto* a = root->get<assets::RouteAnchor>()) a->map = assets::RouteMap::own, a->latitude = 88.0;
+    check(!assets::scene_geo_anchor(*loaded.scene), "past 85 degrees: none");
+}
+
 // A model of the route's own with a Cyrillic name is found by a scene's name,
 // and by one garbled as the scenes converted before 2026-12-25 have it.
 void names_check() {
@@ -283,6 +308,7 @@ void built_checks(const fs::path& root, const std::string& route, const fs::path
 int main(const int argc, char* argv[]) {
     unit_checks();
     names_check();
+    anchor_checks();
     if (argc > 3) built_checks(argv[1], argv[2], argv[3]);
     else if (argc > 1) route_checks(argv[1]);
     if (failures) {

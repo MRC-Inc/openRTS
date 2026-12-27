@@ -16,6 +16,7 @@
 #include <openrts/formats/rolling_stock.hpp>
 #include <openrts/simulation/stock_rules.hpp>
 #include <openrts/formats/route_database.hpp>
+#include <openrts/formats/route_geo.hpp>
 #include <openrts/formats/train_path.hpp>
 #include <openrts/industry/load.hpp>
 #include <openrts/net/snapshot.hpp>
@@ -75,6 +76,7 @@ public:
     [[nodiscard]] const core::Vfs& vfs() const noexcept { return vfs_; }
     [[nodiscard]] const core::VirtualPath& route_path() const noexcept { return route_; }
     [[nodiscard]] const std::string& route_id() const noexcept { return route_id_; } // the .trk RouteID
+    [[nodiscard]] const formats::RouteGeo& geo() const noexcept { return geo_; }     // where it is on the globe
     [[nodiscard]] const RouteCounts& counts() const noexcept { return counts_; }
     [[nodiscard]] simulation::TrackNetwork& network() noexcept { return *network_; }
     // nullptr when the route's signals did not load (the server runs without).
@@ -209,6 +211,7 @@ private:
     core::VirtualPath route_;
     std::string folder_;
     std::string route_id_;
+    formats::RouteGeo geo_;
     RouteCounts counts_;
     std::unique_ptr<simulation::TrackNetwork> network_;
     std::shared_ptr<const formats::SignalConfig> signal_config_;

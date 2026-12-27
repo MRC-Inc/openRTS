@@ -167,6 +167,21 @@ public:
     StrokeResult apply_heightmap(bool keep_objects);
     void cancel_heightmap();
 
+    // Where the project is on the globe (docs/editor.md, stage 7), for all
+    // its geodata: what its route scene says (assets::RouteAnchor); without
+    // that the place chosen on the map and not written yet; else MSTS's map.
+    [[nodiscard]] formats::RouteGeo route_geo() const;
+    // It has no place yet, and the first one chosen on the map is its start
+    // tile's: a project made here (not of an RTS route) whose tiles all lie
+    // off MSTS's map, as a new one's at 0, 0 do.
+    [[nodiscard]] bool place_open();
+    // The project tied to a point (none: MSTS's map), one step of the undo.
+    // The ground already there stays on its tiles.
+    bool set_anchor(const std::optional<formats::GeoAnchor>& anchor, std::string& error);
+    // Its place for MCP and the editor's state: map own, msts, or none yet;
+    // written: said in the route scene (MSTS's without it: by default).
+    [[nodiscard]] core::json5::Value geodata_place();
+
     // Relief from geodata (docs/editor.md, stage 7): the elevation data of
     // the tiles (or the box) loaded on a thread of its own, shown as a
     // heightmap's preview when it comes (update()), then applied (one step
@@ -188,6 +203,11 @@ public:
     void open_geodata_map();
     // Esc with the keys in the map's window: closed as by its cross.
     bool geodata_map_escape();
+    // A click on the map (`add`: with Ctrl, one more tile) and a box dragged
+    // over it; the tiles chosen.
+    void geodata_choose(const formats::GeoPoint& at, bool add);
+    void geodata_choose_box(const GeoBox& box);
+    [[nodiscard]] const std::vector<TerrainKey>& geodata_chosen() const;
     // No ground in the project's own files at all (a new project).
     [[nodiscard]] bool project_without_ground() const;
     [[nodiscard]] bool previewing() const noexcept { return static_cast<bool>(import_); }
@@ -345,7 +365,17 @@ private:
     void geodata_advanced_ui();
     void geodata_in_picture(ImVec2 pos, ImVec2 size, bool hovered);
     void geodata_poll();
-    void geodata_choose_box(const GeoBox& box);
+    void geodata_forget();
+    void geodata_see_ground();
+    void geodata_anchor_ui();
+    void geodata_edit_anchor();
+    bool geodata_tie(const formats::GeoPoint& at);
+    // The place written in the route scene (nullopt: none is).
+    [[nodiscard]] std::optional<formats::RouteGeo> written_geo() const;
+    // What the map window goes by: that, else the click's, else MSTS's map.
+    [[nodiscard]] formats::RouteGeo map_geo() const;
+    // The tile the route starts on.
+    [[nodiscard]] TerrainKey start_tile() const;
     void geodata_open_there();
     void geodata_show_place();
     [[nodiscard]] core::json5::Value geodata_settings() const;
