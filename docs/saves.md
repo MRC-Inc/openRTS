@@ -48,7 +48,8 @@ and starts it again from there, as RTS's save and Load did (RTS saves on F2,
     turn; put back so (`[engineer] spot=`).
 - **The scenario** (`ActivityView::save`): its clock, every event's state
   (enabled, level, timers, the wagon states last seen), the scripts
-  waiting, the services in play, the cars tracked, the journal, the
+  waiting, the services in play, the menus' items changed
+  (`ModifyMenuItem`), the cars tracked, the journal, the
   messages open; the traffic started or given up, the services held, the
   scenario's speed limits of single trains (`limit=`), the
   block points (TrainView's `[scenario]` part).

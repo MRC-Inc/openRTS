@@ -95,7 +95,13 @@
 Событие взведено, пока оно включено, его уровень активации больше 0 и у
 его сервиса есть поезд в игре (стартовый сервис игрока; сервис, который
 поезду дал `AssignService`; сервис трафика, когда его поезд вышел;
-глобальные события — всегда). Когда поезда
+глобальные события — всегда). Без поезда в игре, у любого сервиса,
+срабатывают `ActivityStarts`, `OnMenuSelect`, `OnCloseMessageBox`,
+`ActivateOnTime` и `ActivateByTimer` (RTS: `0x5C9C08`, `0x5CC91C`,
+CONFIRMED; исход такого события без `TrainID` — ни для какого поезда,
+`0x5C8254`): сценарии держат доклады в отдельных сервисах без состава. До
+2026-12-27 openRTS их пропускал, и «Ночная зимняя смена на ЭП2К» вставала
+после первого доклада. Когда поезда
 стоят и экран загрузки ушёл, выполняются события `ActivityStarts`; дальше
 каждый кадр срабатывает каждое взведённое событие, условие которого
 выполнено. Сработавшее событие выполняет свои исходы по порядку;
@@ -167,7 +173,10 @@
 Выполняемые исходы: `ShowMessage` (окно, `ShowModal` держит игру,
 `Buttons` MB_OK / MB_OKCANCEL / MB_YESNO / MB_YESNOCANCEL, `Expires`),
 `PostMessage` (окно F11), `ShowHint`, `Suspend`, `SetMainMenu` (меню F8;
-−1 — нет), `ShowActivityMenu`, `EnableEvent`, `DisableEvent`,
+−1 — нет), `ShowActivityMenu`, `ModifyMenuItem ( MenuID MenuItemID Visible
+Enabled )` (1 — показать / разрешить, 0 — скрыть / запретить, −1 — как
+есть; `0x5C3512`: 0 в `Enabled` запрещает пункт, хотя activity.pdf, п. 41
+пишет наоборот; сохраняется с игрой), `EnableEvent`, `DisableEvent`,
 `ActivateEvent`, `IncreaseActivationLevel`, `SetActivationLevel` (сервис
 −1 — глобальные события, −2 — сервис события), `SignalOverride` (объект
 сигнала, стоящий в `Position`, все его головы: `SignalMode`, `SetAspect`,

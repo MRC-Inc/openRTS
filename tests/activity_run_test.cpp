@@ -194,6 +194,33 @@ Services ( Service ( ID ( 1 ) Name ( "Me" ) Type ( PLAYER ) Path ( A 1 ) Service
 
 std::size_t journal_count(const ActivityView& view, const std::string& text);
 
+// Reports kept in services without a train (testers' scenario of 2026-12-27):
+// RTS asks every service's events for a menu's item, a closed message and the
+// time (0x5C9C08, 0x5CC91C), a train's service only for the rest.
+constexpr const char* reports = R"(SIMISA@@@@@@@@@@JINX0a1t______
+Tr_Activity_Header ( RouteID ( R ) Name ( "Reports" ) ActivityStarts ( 01:00:00 ) )
+ActivityMenus ( 2
+	ActivityMenu ( MenuID ( 1 ) Name ( "Dispatcher" ) MainActivityMenu ( 1 ) MenuItems ( 3
+		MenuItem ( ItemLabel ( "Taken over" ) MenuItemID ( 1 ) Enabled ( 1 ) Visible ( 1 ) )
+		MenuItem ( ItemLabel ( "Brakes" ) MenuItemID ( 2 ) Enabled ( 0 ) Visible ( 1 ) )
+		MenuItem ( ItemLabel ( "Ready" ) MenuItemID ( 3 ) Enabled ( 1 ) Visible ( 0 ) ) ) )
+	ActivityMenu ( MenuID ( 2 ) Name ( "Shunting" ) MenuItems ( 1 MenuItem ( ItemLabel ( "Done" ) MenuItemID ( 1 ) ) ) )
+)
+Services (
+	Service ( ID ( 1 ) Name ( "player" ) Type ( PLAYER ) Path ( A 1 ) ServiceTrains ( 1 Train ( ID ( 1 ) Consist ( A 1 ) TrainStartTime ( 01:00:00 ) ) )
+		ServiceEvents ( 1
+			ServiceEvent ( ID ( 2 ) Enabled ( 1 ) Action ( OnMenuSelect ( MenuID ( 1 ) MenuItemID ( 1 ) ) ) Outcome ( PostMessage ( Text ( "own" ) ) ) ) ) )
+	Service ( ID ( 3 ) Name ( "player_loc" ) Type ( STATIC ) ServiceTrains ( 1 Train ( ID ( 1 ) Consist ( "" 1 ) ) )
+		ServiceEvents ( 4
+			ServiceEvent ( ID ( 1 ) Enabled ( 1 ) Action ( OnMenuSelect ( MenuID ( 1 ) MenuItemID ( 1 ) ) )
+				Outcome ( AssignService ( NewPathLoad ( player ) ) AssignService ( NewID ( 1 1 ) ) ShowMessage ( MsgID ( 5 ) Text ( "answer" ) Buttons ( MB_OK ) )
+					ReleaseBlockPoint ( 1 1 ) ModifyMenuItem ( 1 1 -1 0 ) ModifyMenuItem ( 1 2 -1 1 ) ModifyMenuItem ( 1 3 1 -1 ) ModifyMenuItem ( 7 1 1 1 ) ) )
+			ServiceEvent ( ID ( 2 ) Enabled ( 1 ) Action ( OnCloseMessageBox ( MsgID ( 5 ) ButtonID ( ID_OK ) ) ) Outcome ( PostMessage ( Text ( "closed" ) ) ) )
+			ServiceEvent ( ID ( 3 ) Enabled ( 1 ) Action ( ActivateOnTime ( Time ( 01:00:03 ) ) ) Outcome ( PostMessage ( Text ( "by the clock" ) ) ) )
+			ServiceEvent ( ID ( 4 ) Enabled ( 1 ) Action ( PlayerBoardsTrain ( Area ( CABIN ) ) ) Outcome ( PostMessage ( Text ( "a train's" ) ) ) ) ) )
+)
+)";
+
 // The timers as RTS's activities write them: Time ( ... ) inside.
 constexpr const char* timers = R"(SIMISA@@@@@@@@@@JINX0a1t______
 Tr_Activity_Header ( RouteID ( R ) Name ( "Timers" ) ActivityStarts ( 10:00:00 ) )
@@ -329,6 +356,37 @@ Services ( Service ( ID ( 1 ) Name ( "Me" ) Type ( PLAYER ) Path ( A 1 ) Service
     for (const auto& line : world.ignores) said += line + "; ";
     check(said == "signals off 6 1; signals off 1 1; limits off 6 1; signals on 6 1; limits on 1 1; ",
           "Start / StopIgnoringSignals and SpeedLimits reach their trains: " + said);
+}
+
+void test_reports() {
+    auto activity = std::make_shared<const formats::Activity>(formats::parse_activity(reports));
+    check(activity->ok() && activity->menus.size() == 2 && activity->services.size() == 2, "the reports read");
+    ActivityView view(activity);
+    FakeWorld world;
+    double clock = 3600;
+    view.start(clock, world);
+    run(view, world, clock, 1.0, false);
+    using Item = std::optional<std::pair<bool, bool>>;
+    check(view.menu_item(1, 1) == Item{{true, true}} && view.menu_item(1, 2) == Item{{true, false}} && view.menu_item(1, 3) == Item{{false, true}}
+              && !view.menu_item(1, 9) && !view.menu_item(9, 1),
+          "the menu's items as the file has them");
+    view.choose(1, 1);
+    run(view, world, clock, 0.5, false);
+    check(journal_count(view, "own") == 1 && journal_count(view, "answer") == 1, "a report answered by the player's service and by one without a train");
+    check(world.reassigned.empty(), "its AssignService without a train: for none");
+    check(view.menu_item(1, 1) == Item{{true, false}} && view.menu_item(1, 2) == Item{{true, true}} && view.menu_item(1, 3) == Item{{true, true}},
+          "ModifyMenuItem ( Menu Item Visible Enabled ), -1 as it was");
+    check(journal_count(view, "closed") == 0, "the message is open");
+    view.close_message("ID_OK");
+    run(view, world, clock, 0.5, false);
+    check(journal_count(view, "closed") == 1, "OnCloseMessageBox of a service without a train");
+    ActivityView again(activity);
+    again.load(view.save());
+    check(again.menu_item(1, 1) == Item{{true, false}} && again.menu_item(1, 3) == Item{{true, true}} && again.menu_item(2, 1) == Item{{true, true}},
+          "a save keeps the menu's items");
+    run(view, world, clock, 3.0, false);
+    check(journal_count(view, "by the clock") == 1, "ActivateOnTime of a service without a train");
+    check(journal_count(view, "a train's") == 0, "what a train does is asked of its own service only");
 }
 
 void test_semantics() {
@@ -630,6 +688,7 @@ Services (
 int main(int argc, char* argv[]) {
     test_sample();
     test_main_menu(nullptr);
+    test_reports();
     test_semantics();
     test_timers();
     test_faster_time();

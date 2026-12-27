@@ -93,7 +93,13 @@ enabled, `Permanent`, conditions and outcomes, kept as written).
 An event is armed while it is enabled, its activation level is above 0
 and its service has a train in play (the player's start service; one an
 `AssignService` gives the train; a traffic service once its train started;
-global events always). Once the trains
+global events always). Of any service, with a train in play or not, fire
+`ActivityStarts`, `OnMenuSelect`, `OnCloseMessageBox`, `ActivateOnTime` and
+`ActivateByTimer` (RTS `0x5C9C08`, `0x5CC91C`, CONFIRMED; an outcome of such
+an event without a `TrainID` is for no train, `0x5C8254`): scenarios keep
+their reports in services of their own, without a consist. openRTS passed
+them over till 2026-12-27, and "Ночная зимняя смена на ЭП2К" stopped after
+its first report. Once the trains
 stand and the loading screen is gone, the `ActivityStarts` events run;
 then every frame each armed event whose condition holds fires. A fired
 event runs its outcomes in order; `Suspend ( t )` pauses it for t s of game
@@ -162,7 +168,10 @@ others are not read yet (the log names them; the condition waits).
 Outcomes run: `ShowMessage` (a window, `ShowModal` holding the game,
 `Buttons` MB_OK / MB_OKCANCEL / MB_YESNO / MB_YESNOCANCEL, `Expires`),
 `PostMessage` (the F11 window), `ShowHint`, `Suspend`, `SetMainMenu`
-(the F8 menu; −1 none), `ShowActivityMenu`, `EnableEvent`,
+(the F8 menu; −1 none), `ShowActivityMenu`, `ModifyMenuItem ( MenuID
+MenuItemID Visible Enabled )` (1 shown / allowed, 0 hidden / greyed, −1 as
+it is; `0x5C3512`: `Enabled` 0 greys the item, though activity.pdf 41 has it
+the other way round; kept in a saved game), `EnableEvent`,
 `DisableEvent`, `ActivateEvent`, `IncreaseActivationLevel`,
 `SetActivationLevel` (service −1 the global events, −2 the event's),
 `SignalOverride` (the signal object standing at `Position`, all its heads:

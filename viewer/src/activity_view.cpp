@@ -121,14 +121,42 @@ std::uint32_t ActivityView::service_in(const double written, const std::uint32_t
     return static_cast<std::uint32_t>(written);
 }
 
+// RTS looks at every service's events when a menu's item is picked, a message
+// closed or the scenario starts (0x5C9C08: OnMenuSelect, OnCloseMessageBox,
+// ActivityStarts) and by the clock (0x5CC91C: ActivateOnTime,
+// ActivateByTimer, RandomEvent), whether the service has a train or not:
+// scenarios keep their reports in services of their own (testers
+// 2026-12-27: "Ночная зимняя смена на ЭП2К", its first report's answer).
+// The rest are asked of a train by its service (0x5C8C50).
 bool ActivityView::armed(const EventState& state) const {
-    return state.enabled && state.level > 0 && (state.service == 0 || services_.contains(state.service));
+    if (!ready(state)) return false;
+    if (in_play(state.service)) return true;
+    return has_condition(*state.event, "activateontime") || has_condition(*state.event, "activatebytimer");
+}
+
+ActivityView::ItemState ActivityView::item_state(const std::int32_t menu, const formats::ActivityMenuItem& item) const {
+    const auto found = items_.find({menu, item.id});
+    return found == items_.end() ? ItemState{.visible = item.visible, .enabled = item.enabled} : found->second;
+}
+
+std::optional<std::pair<bool, bool>> ActivityView::menu_item(const std::int32_t menu, const std::int32_t item) const {
+    const auto* found = activity_->menu(menu);
+    if (!found) return std::nullopt;
+    for (const auto& one : found->items) {
+        if (one.id != item) continue;
+        const auto state = item_state(menu, one);
+        return std::pair{state.visible, state.enabled};
+    }
+    return std::nullopt;
 }
 
 void ActivityView::fire(EventState& state) {
     std::cout << trf("activity: event %u/%u at %s", state.service, state.event->id, clock_text(now_).c_str()) << std::endl;
     if (!state.event->permanent) state.enabled = false;
-    scripts_.push_back({.event = state.event, .service = state.service, .train = train_of(state.service), .next = 0, .wait = 0.0});
+    // Of a service without a train in play: no train, so its outcomes without
+    // a TrainID are for none (RTS 0x5C8254).
+    const auto train = in_play(state.service) ? train_of(state.service) : ActivityTrainId{};
+    scripts_.push_back({.event = state.event, .service = state.service, .train = train, .next = 0, .wait = 0.0});
 }
 
 void ActivityView::start_service(const std::uint32_t service) {
@@ -160,7 +188,7 @@ void ActivityView::start(const double time_of_day, ActivityWorld& world) {
         break;
     }
     for (auto& state : events_) {
-        if (armed(state) && has_condition(*state.event, "activitystarts")) fire(state);
+        if (ready(state) && has_condition(*state.event, "activitystarts")) fire(state);
     }
     for (const auto service : std::set<std::uint32_t>(services_)) start_service(service);
     step_scripts(world);
@@ -232,6 +260,8 @@ std::string ActivityView::save() const {
             << ' ' << script.wait << '\n';
     }
     for (const auto service : services_) out << "service=" << service << '\n';
+    for (const auto& [item, state] : items_)
+        out << "menuitem=" << item.first << ' ' << item.second << ' ' << (state.visible ? 1 : 0) << ' ' << (state.enabled ? 1 : 0) << '\n';
     for (const auto& [train, set] : tracked_) {
         out << "tracked=" << train.service << ' ' << train.train << ' ' << (set.cars ? 1 : 0);
         if (set.cars)
@@ -252,6 +282,7 @@ void ActivityView::load(const std::string& text) {
     started_ = true;
     scripts_.clear();
     services_.clear();
+    items_.clear();
     tracked_.clear();
     journal_.clear();
     windows_.clear();
@@ -304,6 +335,10 @@ void ActivityView::load(const std::string& text) {
         } else if (key == "service") {
             std::uint32_t service{};
             if (fields >> service) services_.insert(service);
+        } else if (key == "menuitem") {
+            std::pair<std::int32_t, std::int32_t> item;
+            int visible = 1, enabled = 1;
+            if (fields >> item.first >> item.second >> visible >> enabled) items_[item] = {.visible = visible != 0, .enabled = enabled != 0};
         } else if (key == "tracked") {
             ActivityTrainId train;
             int has_cars = 0;
@@ -382,7 +417,7 @@ void ActivityView::update(const float elapsed, const double time_of_day, Activit
     // The messages closed (OnCloseMessageBox) and the menu items picked (OnMenuSelect).
     for (const auto& [id, button] : std::exchange(closed_, {})) {
         for (auto& state : events_) {
-            if (!armed(state)) continue;
+            if (!ready(state)) continue;
             for (const auto& condition : state.event->conditions) {
                 if (condition.name != "onclosemessagebox") continue;
                 const auto want = condition.text("buttonid");
@@ -395,7 +430,7 @@ void ActivityView::update(const float elapsed, const double time_of_day, Activit
     }
     for (const auto& [menu, item] : std::exchange(choices_, {})) {
         for (auto& state : events_) {
-            if (!armed(state)) continue;
+            if (!ready(state)) continue;
             for (const auto& condition : state.event->conditions) {
                 if (condition.name != "onmenuselect") continue;
                 if (static_cast<std::int32_t>(number(condition.child("menuid"), 0, -1)) == menu
@@ -737,6 +772,23 @@ bool ActivityView::run_outcome(Script& script, const formats::ActivityNode& o, A
         if (!menu_open_) shown_menu_ = -1;
         return true;
     }
+    if (name == "modifymenuitem") {
+        // ( MenuID MenuItemID Visible Enabled ): 1 on, 0 off, -1 as it is
+        // (RTS 0x5C3512, 0x5CC114; activity.pdf 41 has Enabled the wrong way
+        // round: 0 there greys the item, as Enabled ( 0 ) in the menu).
+        const auto* menu = activity_->menu(static_cast<std::int32_t>(number(&o, 0, -1)));
+        const auto id = static_cast<std::int32_t>(number(&o, 1, -1));
+        if (!menu) return true;
+        for (const auto& item : menu->items) {
+            if (item.id != id) continue;
+            auto state = item_state(menu->id, item);
+            if (const double visible = number(&o, 2, -1.0); visible >= 0.0) state.visible = visible > 0.0;
+            if (const double enabled = number(&o, 3, -1.0); enabled >= 0.0) state.enabled = enabled > 0.0;
+            items_[{menu->id, id}] = state;
+            break;
+        }
+        return true;
+    }
     if (name == "enableevent" || name == "disableevent" || name == "activateevent" || name == "increaseactivationlevel"
         || name == "setactivationlevel") {
         // ( ServiceID EventID [n] ); IncreaseActivationLevel ( n ) alone: this event.
@@ -802,7 +854,7 @@ bool ActivityView::run_outcome(Script& script, const formats::ActivityNode& o, A
     }
     if (name == "assignservice") {
         const auto* id = o.child("newid");
-        if (!id || id->values.size() < 2 || number(id, 0) < 0.0) return true;
+        if (!id || id->values.size() < 2 || number(id, 0) < 0.0 || script.train.service == 0) return true;
         const ActivityTrainId to{static_cast<std::uint32_t>(number(id, 0)),
                                  number(id, 1) < 0.0 ? script.train.train : static_cast<std::uint32_t>(number(id, 1))};
         const auto from = script.train;
@@ -1041,8 +1093,9 @@ void ActivityView::draw() {
                 ImGui::TextDisabled("%s", tr("Nothing to report now."));
             } else {
                 for (const auto& item : waiting->items) {
-                    if (!item.visible) continue;
-                    ImGui::BeginDisabled(!item.enabled);
+                    const auto state = item_state(waiting->id, item);
+                    if (!state.visible) continue;
+                    ImGui::BeginDisabled(!state.enabled);
                     if (ImGui::Button((item.label + "##" + std::to_string(item.id)).c_str(), ImVec2{(std::max)(wide * 0.6f, 280.0f), 0.0f}))
                         choose(waiting->id, item.id);
                     ImGui::EndDisabled();
