@@ -797,6 +797,31 @@ float loaded_pair_load(const float empty_mass, const float loaded_mass) noexcept
     return empty_mass > 0.0f && load >= empty_mass * least && load <= empty_mass * most ? load : 0.0f;
 }
 
+PairForces pair_forces(const WagonDefinition& file, const bool emptied) {
+    PairForces out{.friction = file.friction, .max_brake_force = file.brakes.max_brake_force, .realistic_brake_force = file.brakes.realistic_brake_force,
+                   .derail_rail_force = file.derail_rail_force};
+    if (!emptied || !file.empty_pair) return out;
+    const auto& empty = *file.empty_pair;
+    if (empty.friction.c1 > 0.0f || empty.friction.c2 > 0.0f) out.friction = empty.friction;
+    if (empty.brakes.max_brake_force > 0.0f) out.max_brake_force = empty.brakes.max_brake_force;
+    if (empty.brakes.realistic_brake_force > 0.0f) out.realistic_brake_force = empty.brakes.realistic_brake_force;
+    if (empty.derail_rail_force > 0.0f) out.derail_rail_force = empty.derail_rail_force;
+    return out;
+}
+
+void put_forces(WagonDefinition& car, const PairForces& forces) {
+    car.friction = forces.friction;
+    car.brakes.max_brake_force = forces.max_brake_force;
+    car.brakes.realistic_brake_force = forces.realistic_brake_force;
+    car.derail_rail_force = forces.derail_rail_force;
+}
+
+bool empty_pair_fits(const WagonDefinition& file) noexcept {
+    if (!file.empty_pair || file.empty_pair->shape.empty()) return false;
+    const auto& empty = *file.empty_pair;
+    return std::abs(empty.length - file.length) <= 0.1f && std::abs(empty.wheel_radius - file.wheel_radius) <= 0.03f && empty.wheels == file.wheels;
+}
+
 namespace {
 
 // Name ( "..." ) of the Engine block, else the Wagon block, in the file's
@@ -950,15 +975,19 @@ WagonDefinition load_wagon_with(const core::Vfs& vfs, const std::string_view fol
     // openRTS: what its loaded pair carries, or what the empty one weighs, the
     // pair's mass read as any car's (it looks for no pair of its own then).
     if (engine || !pairs) return wagon;
-    const auto pair_mass = [&](const std::string& pair) {
+    const auto pair_read = [&](const std::string& pair) {
         const auto own = wagon_override_path(folder, pair, false);
         const auto companion = vfs.exists(own) ? vfs.read(own) : std::nullopt;
-        return load_wagon_with(vfs, folder, pair, false, {}, companion ? std::string_view(*companion) : std::string_view(), false).mass;
+        return load_wagon_with(vfs, folder, pair, false, {}, companion ? std::string_view(*companion) : std::string_view(), false);
     };
     if (const auto loaded = loaded_pair_name(name); !loaded.empty() && vfs.exists(wagon_path(folder, loaded, false)))
-        wagon.pair_load = loaded_pair_load(wagon.mass, pair_mass(loaded));
-    if (const auto empty = empty_pair_name(name); !empty.empty() && vfs.exists(wagon_path(folder, empty, false)))
-        if (const float mass = pair_mass(empty); mass > 0.0f && mass < wagon.mass) wagon.empty_pair_mass = mass;
+        wagon.pair_load = loaded_pair_load(wagon.mass, pair_read(loaded).mass);
+    if (const auto empty = empty_pair_name(name); !empty.empty() && vfs.exists(wagon_path(folder, empty, false))) {
+        auto pair = pair_read(empty);
+        if (pair.mass > 0.0f && pair.mass < wagon.mass) wagon.empty_pair_mass = pair.mass;
+        wagon.own_load = loaded_pair_load(pair.mass, wagon.mass);
+        if (wagon.own_load > 0.0f) wagon.empty_pair = std::make_shared<const WagonDefinition>(std::move(pair));
+    }
     return wagon;
 }
 

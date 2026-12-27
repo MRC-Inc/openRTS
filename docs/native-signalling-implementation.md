@@ -2422,7 +2422,10 @@ decide; nothing is drawn before his photos of ДУ-61 and ДУ-50 come.
       marked by clicks (Ctrl and Shift as in any list), a column is chosen,
       the words are typed (a station also from the list) and «Записать»
       puts them to all the marked ones, over the game's; empty words are
-      taken off, and the game's are back. The train's stations of
+      taken off, and the game's are back. A cargo the game knows ("Coal",
+      "Gravel") is not words on the loaded cars it suits: it becomes their
+      cargo for everybody (`cargo.md`, "The loaded file's own cargo"); "not
+      named" takes it off. The train's stations of
       formation and destination are written above the table. What is
       written is the server's, all the consoles see it, it goes with the
       car into another train, and it lasts as long as the session, as the

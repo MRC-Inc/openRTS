@@ -14,6 +14,7 @@
 #include <openrts/core/vfs.hpp>
 #include <openrts/formats/cargo.hpp>
 #include <openrts/formats/rolling_stock.hpp>
+#include <openrts/simulation/cargo.hpp>
 #include <openrts/simulation/stock_rules.hpp>
 #include <openrts/formats/route_database.hpp>
 #include <openrts/formats/route_geo.hpp>
@@ -127,7 +128,7 @@ public:
         bool passenger = false;
         float mass = 0.0f; // t
         float width = 0.0f, height = 0.0f, length = 0.0f;
-        float pair_load = 0.0f; // kg: WagonDefinition::pair_load
+        float pair_load = 0.0f, own_load = 0.0f; // kg: WagonDefinition::pair_load, own_load
         formats::EngineKind kind = formats::EngineKind::unknown; // an engine's
         float power = 0.0f, force = 0.0f, top_speed = 0.0f;      // W, N, m/s; 0: its file gives none
         std::vector<formats::LineVoltageRange> lines;            // an electric one's WorksOnLineVoltages (empty: any)
@@ -140,6 +141,13 @@ public:
     // A consist's cars; `number` goes into each car's uid (number << 18 |
     // index). The wagon files are read once and kept for the server's life.
     [[nodiscard]] ConsistTrain consist(std::string_view name, std::uint32_t number);
+    // The cargoes the loaded files' own may be (docs/cargo.md, "The loaded
+    // file's own cargo") on any of these cars; empty: none of them has one.
+    [[nodiscard]] std::vector<const formats::CargoKind*> own_cargo_kinds(const ConsistTrain& train);
+    // Says which it is on the cars of train `number` that the choice takes
+    // in (simulation::name_own_cargoes); the loads they have besides stay.
+    void name_own_cargo(const std::vector<simulation::CarSetup>& cars, const std::vector<net::TrainCar>& records, std::vector<net::Bytes>& cargo,
+                        const simulation::OwnCargoChoice& choice, std::uint32_t number);
     // Several consists one after another as one train (the placement
     // generator's engine at a rake's head); its top speed the lowest given.
     [[nodiscard]] ConsistTrain consist_of(const std::vector<std::string>& names, std::uint32_t number);
@@ -208,6 +216,7 @@ private:
         std::vector<formats::CargoObject> objects;
     };
     std::unique_ptr<CargoFiles> cargo_;
+    const CargoFiles& cargo_files();
     core::VirtualPath route_;
     std::string folder_;
     std::string route_id_;

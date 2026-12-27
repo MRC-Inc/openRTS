@@ -117,7 +117,8 @@ void ServerRoute::start_consist_summaries() {
                               .width = d->width,
                               .height = d->height,
                               .length = d->length,
-                              .pair_load = d->pair_load};
+                              .pair_load = d->pair_load,
+                              .own_load = d->own_load};
                     if (d->engine) {
                         v.kind = d->engine->kind;
                         v.power = d->engine->max_power;
@@ -528,15 +529,63 @@ net::Bytes ServerRoute::consist_cargo(const formats::ConsistEntry& entry, const 
     const bool named = std::any_of(entry.freight.begin(), entry.freight.end(),
                                    [](const formats::ConsistFreight& f) { return !f.cargo_type.empty() || !f.cargo_object.empty(); });
     if (!named) return {};
+    const auto& files = cargo_files();
+    auto cargo = simulation::CarCargo::of(files.descriptions, entry.name + (entry.engine ? ".eng" : ".wag"), definition);
+    for (const auto& f : entry.freight) (void)cargo.take_consist_load(f, files.kinds, files.objects);
+    return net::placement_cargo(cargo.kept());
+}
+
+const ServerRoute::CargoFiles& ServerRoute::cargo_files() {
     if (!cargo_) {
         cargo_ = std::make_unique<CargoFiles>(CargoFiles{.kinds = formats::load_cargo_kinds(vfs_),
                                                          .descriptions = formats::load_cargo_descriptions(vfs_),
                                                          .objects = formats::load_cargo_objects(vfs_, route_)});
     }
-    simulation::CarCargo cargo(cargo_->descriptions.find(entry.name + (entry.engine ? ".eng" : ".wag")),
-                               {definition.width, definition.height, definition.length}, definition.pair_load);
-    for (const auto& f : entry.freight) (void)cargo.take_consist_load(f, cargo_->kinds, cargo_->objects);
-    return net::placement_cargo(cargo.loads());
+    return *cargo_;
+}
+
+namespace {
+
+// A record's car as its cargo is worked: its file's name past the folder.
+simulation::CarCargo record_cargo(const formats::CargoDescriptions& types, const net::TrainCar& record, const formats::WagonDefinition& definition) {
+    const auto file = net::to_utf8(record.file);
+    return simulation::CarCargo::of(types, std::string_view(file).substr(file.find_last_of("\\/") + 1), definition);
+}
+
+} // namespace
+
+std::vector<const formats::CargoKind*> ServerRoute::own_cargo_kinds(const ConsistTrain& train) {
+    std::vector<const formats::CargoKind*> out;
+    if (std::none_of(train.cars.begin(), train.cars.end(), [](const auto& car) { return car.definition && car.definition->own_load > 0.0f; })) return out;
+    const auto& files = cargo_files();
+    std::uint32_t loading = 0;
+    for (std::size_t i = 0; i < train.cars.size() && i < train.records.size(); ++i) {
+        if (!train.cars[i].definition) continue;
+        const auto cargo = record_cargo(files.descriptions, train.records[i], *train.cars[i].definition);
+        if (cargo.own_left()) loading |= cargo.loading();
+    }
+    for (const auto& kind : files.kinds.all())
+        if (kind.loading & loading) out.push_back(&kind);
+    return out;
+}
+
+void ServerRoute::name_own_cargo(const std::vector<simulation::CarSetup>& cars, const std::vector<net::TrainCar>& records, std::vector<net::Bytes>& cargo,
+                                 const simulation::OwnCargoChoice& choice, const std::uint32_t number) {
+    if (!choice.named()) return;
+    const auto& files = cargo_files();
+    std::vector<simulation::CarCargo> loads(cars.size());
+    std::vector<simulation::CarCargo*> own(cars.size(), nullptr);
+    for (std::size_t i = 0; i < cars.size() && i < records.size(); ++i) {
+        if (!cars[i].definition || cars[i].definition->own_load <= 0.0f) continue;
+        loads[i] = record_cargo(files.descriptions, records[i], *cars[i].definition);
+        if (i < cargo.size())
+            if (auto kept = net::placement_loads(cargo[i])) loads[i].restore(std::move(*kept));
+        own[i] = &loads[i];
+    }
+    for (const auto i : simulation::name_own_cargoes(own, files.kinds, choice, number)) {
+        if (cargo.size() < cars.size()) cargo.resize(cars.size());
+        cargo[i] = net::placement_cargo(loads[i].kept());
+    }
 }
 
 ConsistTrain ServerRoute::cars(const std::vector<formats::ConsistEntry>& entries, const float max_velocity, const std::uint32_t number) {

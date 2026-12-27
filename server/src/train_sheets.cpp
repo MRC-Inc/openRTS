@@ -209,8 +209,11 @@ sg::TrainPapers TrainSheets::cars(const std::uint64_t train, const std::vector<C
         row.name = display.empty() ? car.file : display;
         row.traction = d && d->engine;
         double loaded = 0.0;
+        bool own_told = false; // what is left of the loaded file's own cargo is among the loads
         for (const auto& load : car.loads) {
             loaded += load.mass_kg;
+            own_told = own_told || load.own;
+            if (load.mass_kg <= 0.0) continue;
             row.dangerous = row.dangerous || dangerous_cargo(load.cargo);
             if (load.name.empty() || row.cargo.find(load.name) != std::string::npos) continue;
             row.cargo += (row.cargo.empty() ? "" : ", ") + load.name;
@@ -222,7 +225,7 @@ sg::TrainPapers TrainSheets::cars(const std::uint64_t train, const std::vector<C
             const bool freight = !d->engine && (d->kind == formats::WagonKind::freight || d->kind == formats::WagonKind::unknown);
             if (d->empty_pair_mass > 0.0f) {
                 row.tare_kg = kilograms(d->empty_pair_mass);
-                row.load_kg = kilograms(static_cast<double>(d->mass) - d->empty_pair_mass + loaded);
+                row.load_kg = kilograms((own_told ? 0.0 : static_cast<double>(d->mass) - d->empty_pair_mass) + loaded);
             } else if (loaded > 0.0) {
                 row.tare_kg = kilograms(d->mass);
                 row.load_kg = kilograms(loaded);

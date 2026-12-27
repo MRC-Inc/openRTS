@@ -7446,6 +7446,118 @@ void consist_loads() {
     }
 }
 
+// A loaded file's own cargo (docs/cargo.md, "The loaded file's own cargo") on
+// the server: its trains weigh by what is left of it, it is counted as
+// unloaded, a program from before 2026-12-27 takes nothing of it back, it
+// goes with its car through a cut and a placement.
+void own_cargo_unloaded() {
+    auto network = switch_track();
+    auto empty = std::make_shared<formats::WagonDefinition>(car_definition());
+    empty->mass = 20000.0f;
+    empty->brakes.max_brake_force = 24000.0f;
+    auto car = car_definition();
+    car.mass = 90000.0f;
+    car.brakes.max_brake_force = 34000.0f;
+    car.own_load = 70000.0f;
+    car.empty_pair = empty;
+    Recorder rec;
+    server::ServerOptions options;
+    options.route_id = "testroute";
+    server::GameServer game(rec, options, *network, nullptr);
+    std::string error;
+    double now = 0.0;
+    game.tick(now);
+    check(game.add_train(new_train(car, 1, 60.0, 101), error) == 1u, "own cargo: a train: " + error);
+    const auto mass = [&](const std::uint32_t train) {
+        for (const auto& t : game.train_places())
+            if (t.id == train) return t.mass;
+        return -1.0;
+    };
+    const std::pair<server::ConnectionId, std::u16string> players[] = {{1, u"Alice"}, {2, u"Bob"}};
+    for (const auto& [c, nick] : players) {
+        game.connected(c, "127.0.0.1:" + std::to_string(c));
+        game.received(c, P(Package::login), login(nick));
+        take_reply(rec, c);
+        game.received(c, P(Package::openrts_hello), net::encode_openrts_hello());
+        game.received(c, P(Package::snapshot), {});
+        rec.out[c].clear();
+    }
+    check(mass(1) == 180000.0 && game.train_cargo(1).size() == 2 && game.train_cargo(1)[0].empty(), "own cargo: loaded, by its files, nothing told of it");
+    {
+        const auto loads = game.car_loads(1);
+        check(loads.size() == 2 && loads[0].size() == 1 && loads[0][0].own && loads[0][0].mass_kg == 70000.0, "own cargo: 70 t in each car, not named");
+    }
+    const auto body = [](const std::uint32_t train, const std::uint32_t c, const float left, const std::uint16_t kind = 0) {
+        net::OpenrtsCarCargo cargo{.train = train, .car = c};
+        cargo.own = net::OpenrtsCarCargo::Own{.cargo = kind, .volume = left / 1000.0f, .mass = left, .whole = 70000.0f};
+        return net::encode_openrts_car_cargo(cargo);
+    };
+    const auto record = [&](const std::string& nick) {
+        const auto found = game.industry().players().find(nick);
+        return found == game.industry().players().end() ? server::IndustryRecord{} : found->second;
+    };
+    // Alice's openRTS over the trestle: a part of the first car's, then the rest.
+    game.received(1, P(Package::car_cargo), body(1, 0, 45000.0f));
+    check(mass(1) == 155000.0, "own cargo: 25 t out of the first car");
+    check(std::abs(record("Alice").unloaded_kg - 25000.0) < 1.0 && record("Alice").cars_unloaded == 0, "own cargo: counted, the car not empty yet");
+    game.received(1, P(Package::car_cargo), body(1, 0, 0.0f));
+    check(mass(1) == 110000.0, "own cargo: the first car as its empty pair");
+    check(std::abs(record("Alice").unloaded_kg - 70000.0) < 1.0 && record("Alice").cars_unloaded == 1 && record("Alice").loaded_kg == 0.0, "own cargo: 70 t, a car emptied");
+    check(server::industry_text(game).find("unnamed") == std::string::npos, "own cargo: its name for people: " + server::industry_text(game));
+    {
+        const auto definitions = game.car_definitions(1);
+        check(definitions.size() == 2 && definitions[0] == &car && definitions[1] == &car && car.mass == 90000.0f, "own cargo: the file's definition as it was");
+    }
+    // Bob's openRTS of before 2026-12-27 says the loads alone: 10 t in the
+    // emptied car. Alice is told with what the server kept of the file's.
+    rec.out[1].clear();
+    net::OpenrtsCarCargo coal{.train = 1, .car = 0};
+    coal.loads.push_back({.cargo = 10, .area = 1, .volume = 10.0f, .mass = 10000.0f});
+    game.received(2, P(Package::car_cargo), net::encode_openrts_car_cargo(coal));
+    check(mass(1) == 120000.0, "own cargo: 10 t poured into it by an older program: " + std::to_string(mass(1)));
+    bool told = false;
+    for (const auto& g : take(rec, 1)) {
+        if (g.id != P(Package::car_cargo)) continue;
+        const auto got = net::decode_openrts_car_cargo(g.body);
+        told = got && got->loads.size() == 1 && got->own && got->own->mass == 0.0f;
+    }
+    check(told, "own cargo: Alice told of it with the file's own still out");
+    check(record("Bob").loaded_kg == 10000.0 && record("Bob").unloaded_kg == 0.0, "own cargo: Bob loaded 10 t, unloaded nothing");
+    // As such a program reads it: the loads, no more.
+    game.received(2, P(Package::car_cargo), net::encode_openrts_car_cargo({.train = 1, .car = 1}));
+    check(mass(1) == 120000.0 && record("Bob").unloaded_kg == 0.0, "own cargo: his word of the second car changes nothing in it");
+
+    // A car set heavier for itself: its own figure under what is out of it.
+    const auto numbers = game.car_numbers(1);
+    core::json5::Value heavier;
+    heavier.kind = core::json5::Kind::number;
+    heavier.number = 92000.0;
+    check(numbers.size() == 2 && game.set_car_data(1, numbers[0], "mass", heavier, error) && mass(1) == 122000.0, "own cargo: the car's own mass by a mod: " + std::to_string(mass(1)));
+    check(game.reset_car_data(1, numbers[0], "", error) && mass(1) == 120000.0, "own cargo: and off again: " + std::to_string(mass(1)));
+
+    // Cut, each part with its car's; saved, taken off and put again so.
+    check(game.cut(1, 1, error), "own cargo: cut: " + error);
+    std::uint32_t part = 0;
+    for (const auto& t : game.trains())
+        if (t.id != 1) part = t.id;
+    check(part != 0 && mass(1) == 30000.0 && mass(part) == 90000.0, "own cargo: 30 t and 90 t: " + std::to_string(mass(1)) + ", " + std::to_string(mass(part)));
+    std::string problem;
+    const auto saved = net::read_placement(net::write_placement(server::standing_placement(game)), problem);
+    check(problem.empty() && saved.size() == 2, "own cargo: a placement: " + problem);
+    check(game.remove_train(1, error) && game.remove_train(part, error), "own cargo: taken off: " + error);
+    for (const auto& t : saved) {
+        const auto loads = t.cars.empty() ? std::nullopt : net::placement_loads(t.cars[0].cargo);
+        const bool first = loads && !loads->empty(); // the second one's says no loads: Bob's word of it
+        const auto put = net::place_of(t);
+        auto train = new_train(car, first ? 1 : 2, 60.0, t.number);
+        train.cars.resize(1);
+        train.records.resize(1);
+        train.cargo = {put.cars[0].cargo};
+        const auto id = game.add_train(std::move(train), error);
+        check(id && mass(*id) == (first ? 30000.0 : 90000.0), "own cargo: put again, as it was: " + error);
+    }
+}
+
 // The industry's statistics through the server (docs/server.md, "Industry
 // statistics"): Alice's openRTS loads a car of the train (0x461C), Bob
 // drives it, the server counts his run from his positions; Bob unloads.
@@ -9313,6 +9425,7 @@ int main(int argc, char** argv) {
     segment_waits();
     retarders();
     consist_loads();
+    own_cargo_unloaded();
     industry_counts();
     traffic();
     own_trains_move_once();

@@ -246,6 +246,10 @@ CarSpec car_spec(const simulation::CarCargo& cargo, const formats::CargoKinds& k
         CarSpec::Load l{.kind = load.cargo};
         const auto* kind = kinds.find(load.cargo);
         if (kind) l.loading = kind->loading;
+        if (load.own() && !kind) {
+            l.unnamed = true;
+            l.loading = cargo.loading();
+        }
         if (!load.object.empty()) {
             l.object = lower(load.object);
             const auto object = std::find_if(objects.begin(), objects.end(), [&](const auto& o) { return lower(o.id) == l.object; });
@@ -614,6 +618,12 @@ std::optional<Fit> Industries::suits(const std::size_t industry, const CarSpec& 
     std::optional<Fit> best;
     for (const auto& load : car.loads) {
         if (!(load.loading & it.takes_loading)) continue;
+        // Nobody said what it is: a place named for no cargo first, then any.
+        if (load.unnamed) {
+            const auto fit = it.names_bulk() || it.names_objects() || it.names_unknown ? Fit::unsure : known;
+            if (!best || fit < *best) best = fit;
+            continue;
+        }
         // Kinds say nothing of cargo objects (they have none of their own),
         // objects nothing of bulk.
         const bool bulk = load.object.empty();

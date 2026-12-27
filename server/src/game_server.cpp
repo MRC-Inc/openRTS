@@ -36,6 +36,7 @@
 #include <openrts/simulation/train.hpp>
 #include <openrts/simulation/train_route.hpp>
 #include <openrts/simulation/car_data.hpp>
+#include <openrts/simulation/cargo.hpp>
 #include <openrts/core/json5.hpp>
 #include <openrts/simulation/dispatcher.hpp>
 #include <openrts/simulation/job_pool.hpp>
@@ -802,6 +803,51 @@ struct GameServer::Impl {
     // number (car_data.hpp); the cars it changed for, until asked.
     simulation::CarDataStore car_data;
     std::vector<std::uint64_t> car_data_changes;
+    // The cars that weigh otherwise than their files say, by their lasting
+    // numbers: what the players' openRTS loaded on them or took out of them
+    // (0x461C) is in the server's own run of them too (2026-12-27: a train it
+    // ran weighed the same loaded and unloaded). `file`: the definition the car
+    // has without it, its file's or its own (car_data). A copy stays while the
+    // car is there: its train and its DLLs' host read it.
+    struct Laden {
+        const formats::WagonDefinition* file = nullptr;
+        std::unique_ptr<formats::WagonDefinition> own;
+    };
+    std::map<std::uint64_t, Laden> laden;
+    [[nodiscard]] const formats::WagonDefinition* file_definition(const std::uint64_t car, const formats::WagonDefinition* now) const {
+        const auto it = laden.find(car);
+        return it == laden.end() ? now : it->second.file;
+    }
+    // Car `i` of train `t` weighed again. `afresh`: its own data changed.
+    void weigh_car(GameServer::Train& t, const std::size_t i, const bool afresh = false) {
+        if (!t.run.train || i >= t.run.train->cars().size() || i >= t.record.cars.size()) return;
+        const auto number = t.record.cars[i].lasting;
+        const auto* now = t.run.train->cars()[i].definition;
+        const auto* own_data = car_data.definition(number);
+        const auto* file = own_data ? own_data : file_definition(number, now);
+        if (!file) return;
+        float change = 0.0f;
+        bool emptied = false;
+        for (const auto& body : t.record.cargo) {
+            net::WireReader r(body);
+            if (r.u32() != t.record.id || r.u32() != i || !r.ok()) continue;
+            const auto loads = net::placement_loads(net::ByteView(body).subspan(8));
+            if (!loads) continue;
+            change = simulation::mass_over_file(*loads, file->own_load);
+            emptied = file->own_load > 0.0f && std::any_of(loads->begin(), loads->end(), [](const simulation::CarLoad& l) { return l.own() && l.mass <= 0.0f; });
+        }
+        if (change == 0.0f && !emptied && !laden.contains(number)) return;
+        auto& one = laden[number];
+        if (!one.own) one.own = std::make_unique<formats::WagonDefinition>(*file);
+        else if (afresh || one.file != file) *one.own = *file;
+        one.file = file;
+        one.own->mass = (std::max)(file->mass + change, 1.0f);
+        formats::put_forces(*one.own, formats::pair_forces(*file, emptied));
+        t.run.train->set_car_definition(i, one.own.get());
+    }
+    void weigh_cars(GameServer::Train& t) {
+        for (std::size_t i = 0; i < t.record.cars.size(); ++i) weigh_car(t, i);
+    }
     // The mods' say on a train before it is built (set_spawning).
     std::function<void(TrainDraft&)> spawning;
     std::uint32_t next_user = 1;
@@ -2062,6 +2108,10 @@ struct GameServer::Impl {
     // (a crane's), else by its kind's id.
     [[nodiscard]] std::vector<IndustryStats::Load> industry_loads(const net::OpenrtsCarCargo& cargo) const {
         std::vector<IndustryStats::Load> out;
+        if (cargo.own) {
+            const auto* kind = cargo.own->cargo != 0 ? cargo_kinds.find(cargo.own->cargo) : nullptr;
+            out.push_back({.cargo = kind ? kind->id : IndustryStats::unnamed_cargo, .mass_kg = static_cast<double>(cargo.own->mass), .own = true});
+        }
         for (const auto& load : cargo.loads) {
             std::string id = load.object;
             if (id.empty()) {
@@ -2073,14 +2123,20 @@ struct GameServer::Impl {
         return out;
     }
     // The loads the server keeps for car `car` (its index) of train `t`
-    // (the last 0x461C of it; none: empty).
+    // (the last 0x461C of it; none: empty), and its loaded file's own cargo,
+    // whole while nobody has told of it.
     [[nodiscard]] std::vector<IndustryStats::Load> kept_loads(const Train& t, const std::uint32_t tid, const std::uint32_t car) const {
+        std::vector<IndustryStats::Load> out;
         for (const auto& body : t.record.cargo) {
             net::WireReader k(body);
             if (k.u32() != tid || k.u32() != car) continue;
-            if (const auto decoded = net::decode_openrts_car_cargo(body)) return industry_loads(*decoded);
+            if (const auto decoded = net::decode_openrts_car_cargo(body)) out = industry_loads(*decoded);
+            break;
         }
-        return {};
+        const auto* file = t.run.train && car < t.run.train->cars().size() ? t.run.train->cars()[car].definition : nullptr;
+        if (file && file->own_load > 0.0f && std::none_of(out.begin(), out.end(), [](const IndustryStats::Load& l) { return l.own; }))
+            out.insert(out.begin(), {.cargo = IndustryStats::unnamed_cargo, .mass_kg = static_cast<double>(file->own_load), .own = true});
+        return out;
     }
     // Who drives train `id` for the statistics: its owner whose openRTS
     // runs it; for one the server runs, the helper at its controls, else
@@ -3109,6 +3165,12 @@ void GameServer::publish_structures() {
             for (const auto& car : t.record.cars) cars.insert(car.lasting);
         std::erase_if(impl.car_kept, [&](const auto& entry) { return !cars.contains(entry.first); });
     }
+    if (changed && !impl.laden.empty()) {
+        std::set<std::uint64_t> cars;
+        for (const auto& [tid, t] : impl.trains)
+            for (const auto& car : t.record.cars) cars.insert(car.lasting);
+        std::erase_if(impl.laden, [&](const auto& entry) { return !cars.contains(entry.first); });
+    }
 }
 
 void GameServer::received(const ConnectionId connection, const std::uint16_t id, const net::ByteView body, const net::v2::Stamp stamp,
@@ -3818,14 +3880,23 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         net::WireReader r(body);
         const auto tid = r.u32();
         const auto car = r.u32();
+        // An openRTS from before 2026-12-27 says nothing of the loaded file's
+        // own cargo: what is kept of it goes on with his word of the rest.
+        net::Bytes told(body.begin(), body.end());
         if (auto* t = impl.train(tid); t && r.ok()) {
+            for (const auto& kept : t->record.cargo) {
+                net::WireReader k(kept);
+                if (k.u32() == tid && k.u32() == car) told = net::with_own_cargo(body, kept);
+            }
             // The industry's statistics: what this player's openRTS loaded or
             // unloaded (its loads against the car's last; openRTS's body only).
-            if (const auto now = net::decode_openrts_car_cargo(body); now && t->run.train && !user->console) {
+            if (const auto now = net::decode_openrts_car_cargo(told); now && t->run.train && !user->console) {
                 const auto ids = t->run.train->car_ids();
                 if (car < ids.size() && ids[car].value != 0) {
                     const auto before = impl.kept_loads(*t, tid, car);
-                    const auto loads = impl.industry_loads(*now);
+                    auto loads = impl.industry_loads(*now);
+                    // His old openRTS and nothing kept: whole for it, as before.
+                    if (!now->own && !before.empty() && before.front().own) loads.insert(loads.begin(), before.front());
                     impl.industry.set_loads(ids[car].value, loads, utf8(user->nick), before);
                 }
             }
@@ -3833,9 +3904,10 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
                 net::WireReader k(b);
                 return k.u32() == tid && k.u32() == car;
             });
-            t->record.cargo.emplace_back(body.begin(), body.end());
+            t->record.cargo.push_back(told);
+            impl.weigh_car(*t, car);
         }
-        relay(user->id);
+        to_playing(framed(id, told), user->id);
         return;
     }
     case P(Package::derail): {
@@ -5091,6 +5163,7 @@ bool GameServer::regroup_dlls(Train& t, const DllStates& states, const bool fres
         trainplugin::LegacyCarRef ref;
         ref.definition = now[i].definition;
         if (i < t.record.cars.size()) {
+            ref.definition = impl.file_definition(t.record.cars[i].lasting, ref.definition);
             const auto file = utf8(t.record.cars[i].file);
             const auto slash = file.find_first_of("\\/");
             ref.folder = slash == std::string::npos ? std::string() : file.substr(0, slash);
@@ -6638,6 +6711,7 @@ std::optional<std::uint32_t> GameServer::add_train(NewTrain made, std::string& e
         w.bytes(made.cargo[car]);
         t.record.cargo.push_back(w.take());
     }
+    impl.weigh_cars(t);
     // And where a placement kept them going.
     for (std::size_t car = 0; impl.destinations && car < made.destinations.size() && car < t.record.cars.size(); ++car)
         impl.destinations->restore(t.record.cars[car].lasting, made.destinations[car]);
@@ -6891,6 +6965,7 @@ void GameServer::set_train_cargo(const std::uint32_t train, const std::vector<ne
         });
         const auto bytes = framed(P(Package::car_cargo), body);
         t->record.cargo.push_back(std::move(body));
+        impl.weigh_car(*t, car);
         for (auto& [_, user] : impl.users) {
             if (user.playing && user.connection) transport_.send(user.connection, bytes);
         }
@@ -7404,7 +7479,10 @@ std::vector<const formats::WagonDefinition*> GameServer::car_definitions(const s
     std::vector<const formats::WagonDefinition*> out;
     const auto it = impl_->trains.find(train);
     if (it == impl_->trains.end() || !it->second.run.train) return out;
-    for (const auto& car : it->second.run.train->cars()) out.push_back(car.definition);
+    // The files', whatever lies on the cars (Impl::laden).
+    const auto& cars = it->second.run.train->cars();
+    for (std::size_t i = 0; i < cars.size(); ++i)
+        out.push_back(i < it->second.record.cars.size() ? impl_->file_definition(it->second.record.cars[i].lasting, cars[i].definition) : cars[i].definition);
     return out;
 }
 
@@ -7423,7 +7501,7 @@ std::optional<core::json5::Value> GameServer::car_data(const std::uint32_t train
     for (std::size_t i = 0; i < cars.size() && i < t->record.cars.size(); ++i) {
         if (t->record.cars[i].lasting != car || !cars[i].definition) continue;
         simulation::CarDataResult result;
-        auto value = simulation::CarDataStore::get(*cars[i].definition, path, result);
+        auto value = simulation::CarDataStore::get(*impl_->file_definition(car, cars[i].definition), path, result);
         if (!value) error = car_data_refusal(result, path);
         return value;
     }
@@ -7442,13 +7520,14 @@ bool GameServer::set_car_data(const std::uint32_t train, const std::uint64_t car
     for (std::size_t i = 0; i < cars.size() && i < t->record.cars.size(); ++i) {
         if (t->record.cars[i].lasting != car) continue;
         if (!cars[i].definition) break;
-        const auto result = impl.car_data.set(car, *cars[i].definition, path, value, by);
+        const auto result = impl.car_data.set(car, *impl.file_definition(car, cars[i].definition), path, value, by);
         if (!result.ok()) {
             error = car_data_refusal(result, path);
             return false;
         }
         // The car reads its own copy from its next step on.
         t->run.train->set_car_definition(i, impl.car_data.definition(car));
+        impl.weigh_car(*t, i, true);
         impl.car_data_changes.push_back(car);
         return true;
     }
@@ -7458,12 +7537,14 @@ bool GameServer::set_car_data(const std::uint32_t train, const std::uint64_t car
 
 bool GameServer::reset_car_data(const std::uint32_t train, const std::uint64_t car, const std::string_view path, std::string& error) {
     auto& impl = *impl_;
-    const auto* t = impl.train(train);
+    auto* t = impl.train(train);
     if (!t || !t->run.train) {
         error = trf("train %u is gone", static_cast<unsigned>(train));
         return false;
     }
     if (!impl.car_data.reset(car, path)) return false;
+    for (std::size_t i = 0; i < t->record.cars.size(); ++i)
+        if (t->record.cars[i].lasting == car) impl.weigh_car(*t, i, true);
     impl.car_data_changes.push_back(car);
     return true;
 }
@@ -7605,7 +7686,41 @@ std::uint32_t GameServer::order_destination(const std::uint32_t train, const Des
     return done;
 }
 
+std::vector<std::uint64_t> GameServer::name_own_cargo(const std::uint32_t train, const std::vector<std::uint64_t>& cars, const std::string_view cargo) {
+    auto& impl = *impl_;
+    std::vector<std::uint64_t> named;
+    auto* t = impl.train(train);
+    if (!t || !t->run.train || !impl.destinations || cargo.empty()) return named;
+    const auto wanted = core::fold_case(cargo);
+    const auto is = [&](const std::string& name) { return core::fold_case(name) == wanted; };
+    const formats::CargoKind* kind = nullptr;
+    for (const auto& k : impl.cargo_kinds.all())
+        if (!kind && (is(k.id) || is(k.name) || is(cargo_name(k.id)))) kind = &k;
+    if (!kind && !is(tr("not named")) && !is(tr("cargo not named"))) return named;
+    const auto& types = impl.destinations->cars().route().descriptions;
+    const auto definitions = car_definitions(train);
+    const auto kept = train_cargo(train);
+    std::vector<net::Bytes> told(t->record.cars.size());
+    for (std::size_t i = 0; i < t->record.cars.size() && i < definitions.size(); ++i) {
+        const auto& record = t->record.cars[i];
+        if (!definitions[i] || definitions[i]->own_load <= 0.0f || std::find(cars.begin(), cars.end(), record.lasting) == cars.end()) continue;
+        const auto file = net::to_utf8(record.file);
+        auto car = simulation::CarCargo::of(types, std::string_view(file).substr(file.find_last_of("\\/") + 1), *definitions[i],
+                                            std::array<float, 3>{record.width, record.height, record.length});
+        if (i < kept.size())
+            if (auto loads = net::placement_loads(kept[i])) car.restore(std::move(*loads));
+        if (!car.name_own_load(kind)) continue;
+        // With its own word of it, though it be as the file has it.
+        const auto body = net::encode_openrts_car_cargo(net::car_cargo_of(train, static_cast<std::uint32_t>(i), car.kept()));
+        told[i].assign(body.begin() + 8, body.end());
+        named.push_back(record.lasting);
+    }
+    if (!named.empty()) set_train_cargo(train, told);
+    return named;
+}
+
 std::string GameServer::cargo_name(const std::string& cargo) const {
+    if (cargo == IndustryStats::unnamed_cargo) return tr("cargo not named");
     const auto* kind = impl_->cargo_kinds.find(std::string_view(cargo));
     if (!kind) return cargo;
     if (kind->own) return ui::ui_language() == ui::UiLanguage::russian && !kind->russian_name.empty() ? kind->russian_name : kind->name;

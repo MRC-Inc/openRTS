@@ -584,11 +584,64 @@ struct TrainView::Car {
     // WagonType), its mass without it, the models its loads were drawn with.
     std::optional<simulation::CarCargo> cargo;
     float base_mass{};
+    // Of a loaded file with a cargo of its own (docs/cargo.md): its own
+    // forces, those in force the empty pair's (`empty_forces`); its look and
+    // its pair's, where the two are one car by size, and which is drawn.
+    formats::PairForces full_forces;
+    bool empty_forces = false;
+    struct PairLook {
+        core::VirtualPath shape, freight; // the car's, its .wag's FreightAnim
+        formats::CarPlace freight_place;
+    };
+    std::optional<std::array<PairLook, 2>> pair_look; // loaded, empty
+    bool empty_look = false;
+    std::size_t made_shapes{}; // freight_shapes as made; fit_shapes adds the shape's own
     // Its loads changed: the car's own definition (TrainView::stock_ owns it,
     // made for it alone in make_unit_from) gets its mass, which the physics
-    // reads each step.
+    // reads each step. The file's own cargo is in the file's mass; once it is
+    // out, the car runs and brakes as its empty pair.
     void weigh_cargo() {
-        if (cargo && definition) const_cast<formats::WagonDefinition*>(definition)->mass = base_mass + cargo->load_mass();
+        if (!cargo || !definition) return;
+        auto& own = *const_cast<formats::WagonDefinition*>(definition);
+        own.mass = base_mass + cargo->mass_over_file();
+        if (empty_forces == cargo->emptied()) return;
+        empty_forces = !empty_forces;
+        formats::put_forces(own, empty_forces ? formats::pair_forces(own, true) : full_forces);
+    }
+    // The shape it is to be drawn with next, its load gone or put back
+    // (fit_shapes); nullptr: the one it has.
+    [[nodiscard]] const core::VirtualPath* next_look() const {
+        return pair_look && cargo && cargo->emptied() != empty_look ? &(*pair_look)[empty_look ? 0 : 1].shape : nullptr;
+    }
+    // Drawn as the loaded file or as its empty pair: another shape, its
+    // wheels, bogies and parts found anew (fit_shapes).
+    void take_look(const bool empty) {
+        if (!pair_look || !definition) return;
+        const auto& look = (*pair_look)[empty ? 1 : 0];
+        empty_look = empty;
+        shape = look.shape;
+        freight_shapes.resize(made_shapes);
+        if (wag_freight) freight_shapes[*wag_freight] = look.freight;
+        const_cast<formats::WagonDefinition*>(definition)->freight_place = look.freight_place;
+        requested = freight_requested = fitted = false;
+        looked_for = 0;
+        lift = default_lift;
+        wheels.clear();
+        wheel_rest.clear();
+        wheel_loose.clear();
+        wheel_spin.clear();
+        bogies.clear();
+        bogie_rest.clear();
+        pantograph_nodes.clear();
+        door_nodes.clear();
+        outside.reset();
+        chock_nodes.clear();
+        chock_shapes.clear();
+        state_parts.clear();
+        details.reset();
+        interior_part_nodes.clear();
+        still_nodes.clear();
+        for (auto& part : attached) part.node = -1, part.looked = false;
     }
     // Its loads as a placement kept them or the network sent them.
     void restore_cargo(std::vector<simulation::CarLoad> loads) {
@@ -1137,6 +1190,7 @@ void TrainView::let_go_far_shapes(renderer::ModelLibrary& library) {
         if (!train_near(unit, train_keep_range)) continue;
         for (const auto& car : unit.cars) {
             needed.insert(car.shape.key());
+            if (const auto* next = car.next_look()) needed.insert(next->key());
             for (const auto& path : car.freight_shapes) needed.insert(path.key());
             for (const auto& path : car.cargo_paths) needed.insert(path.key());
         }
@@ -1206,6 +1260,7 @@ std::unordered_set<std::string> TrainView::shapes_in_use() const {
         if (!train_near(unit, train_keep_range)) continue;
         for (const auto& car : unit.cars) {
             if (!car.shape.empty()) used.insert(car.shape.key());
+            if (const auto* next = car.next_look()) used.insert(next->key());
             for (const auto& path : car.freight_shapes) used.insert(path.key());
             for (const auto& path : car.cargo_paths) used.insert(path.key());
         }
@@ -1463,9 +1518,10 @@ std::string TrainView::make_unit_from(std::string name, const std::vector<format
         // Its loading (RTSCargo.dat's WagonType for its file).
         const std::array<float, 3> size{wagon->width, wagon->height, wagon->length};
         if (cargo_catalog_) {
-            if (const auto* loading = cargo_catalog_->descriptions.find(entry.name + (entry.engine ? ".eng" : ".wag")))
-                car.cargo.emplace(loading, size, wagon->pair_load);
+            auto loading = simulation::CarCargo::of(cargo_catalog_->descriptions, entry.name + (entry.engine ? ".eng" : ".wag"), *wagon);
+            if (loading.loadable()) car.cargo.emplace(std::move(loading));
         }
+        if (car.cargo && car.cargo->own_load() > 0.0f) car.full_forces = formats::pair_forces(*wagon, false);
         // A FreightAnim that names a cargo is the car's load, as if a pickup
         // had loaded it (docs/cargo.md, "Loaded from the start"); the rest is
         // fastened to the car. Either way its mass rides with the car (RTS
@@ -1517,7 +1573,22 @@ std::string TrainView::make_unit_from(std::string name, const std::vector<format
         const bool removed = std::any_of(entry.freight.begin(), entry.freight.end(), [&](const formats::ConsistFreight& f) {
             return f.remove && (f.shape.empty() || file_name(f.shape) == file_name(wagon->freight_shape));
         });
-        if (!removed) {
+        if (car.cargo && car.cargo->own_load() > 0.0f && formats::empty_pair_fits(*wagon)) {
+            // The place of its .wag's FreightAnim is kept: the empty one may
+            // have one where this has none.
+            const auto& empty = *wagon->empty_pair;
+            const auto look = [&](const formats::WagonDefinition& d) {
+                return Car::PairLook{.shape = core::VirtualPath::parse("TRAINS/TRAINSET/" + entry.folder + "/" + d.shape).value_or(core::VirtualPath{}),
+                                     .freight = removed ? core::VirtualPath{} : freight_path(d.freight_shape), .freight_place = d.freight_place};
+            };
+            auto loaded_look = look(*wagon), empty_look = look(empty);
+            if (assets::exists(*vfs_, empty_look.shape)) {
+                car.wag_freight = car.freight_shapes.size();
+                car.freight_shapes.push_back(loaded_look.freight);
+                car.pair_look = {std::move(loaded_look), std::move(empty_look)};
+            }
+        }
+        if (!removed && !car.wag_freight) {
             if (auto path = freight_path(wagon->freight_shape); !path.str().empty()) {
                 car.wag_freight = car.freight_shapes.size();
                 car.freight_shapes.push_back(std::move(path));
@@ -1529,6 +1600,7 @@ std::string TrainView::make_unit_from(std::string name, const std::vector<format
             car.attached.push_back({.what = k, .shape = car.freight_shapes.size()});
             car.freight_shapes.push_back(std::move(path));
         }
+        car.made_shapes = car.freight_shapes.size();
         car.shape = core::VirtualPath::parse("TRAINS/TRAINSET/" + entry.folder + "/" + wagon->shape).value_or(core::VirtualPath{});
         car.stand_in = stand_in;
         if (stand_in) {
@@ -1958,6 +2030,12 @@ void TrainView::fit_shapes(renderer::ModelLibrary& library) {
     for (auto& unit : units_) {
     for (std::size_t i = 0; i < unit.cars.size(); ++i) {
         auto& car = unit.cars[i];
+        // Emptied of its file's own cargo: its empty pair's shape, once that
+        // is loaded (drawn as it was till then); loaded so again, its own.
+        if (const auto* next = car.next_look()) {
+            if (*next == car.shape || library.find(*next) || !library.find(car.shape)) car.take_look(!car.empty_look);
+            else if (!shapes_failed_.contains(next->key())) cargo_wanted_.push_back(*next);
+        }
         if (car.fitted || car.looked_for == made) continue;
         car.looked_for = made;
         auto* model = library.find(car.shape);
@@ -4500,7 +4578,44 @@ std::string TrainView::consist_layout(const std::string_view consist, ConsistLay
         layout.fronts.push_back(head - (cars[i].offset + length * 0.5));
         layout.engines.push_back(cars[i].definition->engine.has_value());
     }
+    std::uint32_t loading = 0;
+    for (const auto& car : unit.cars)
+        if (car.cargo && car.cargo->own_left()) loading |= car.cargo->loading();
+    if (loading != 0 && cargo_catalog_) {
+        for (const auto& kind : cargo_catalog_->kinds.all())
+            if (kind.loading & loading) layout.own_cargoes.emplace_back(kind.code, cargo_catalog_->name(kind));
+    }
     return {};
+}
+
+void TrainView::name_own_cargo(net::ConsolePlace& place, const simulation::OwnCargoChoice& choice) const {
+    if (!choice.named() || !cargo_catalog_) return;
+    std::vector<simulation::CarCargo> loads(place.cars.size());
+    std::vector<simulation::CarCargo*> own(place.cars.size(), nullptr);
+    for (std::size_t i = 0; i < place.cars.size(); ++i) {
+        const auto& car = place.cars[i];
+        if (car.engine) continue;
+        const auto name = net::to_utf8(car.name);
+        const auto definition = formats::load_wagon(*vfs_, net::to_utf8(car.folder), name, false);
+        if (!definition.ok() || definition.own_load <= 0.0f) continue;
+        loads[i] = simulation::CarCargo::of(cargo_catalog_->descriptions, name + ".wag", definition);
+        for (const auto& f : car.freight)
+            (void)loads[i].take_consist_load({.position = f.position, .placed = f.placed, .mass = f.mass, .volume = f.volume, .cargo_type = f.cargo_type,
+                                           .cargo_object = f.cargo_object, .area = f.area},
+                                          cargo_catalog_->kinds, cargo_catalog_->objects);
+        own[i] = &loads[i];
+    }
+    // The server gives a train without a number one of its own: its place
+    // tells it from the others then.
+    std::uint32_t train = place.number;
+    if (train == 0) {
+        train = 2166136261u;
+        const auto mix = [&](const std::uint32_t value) { train = (train ^ value) * 16777619u; };
+        for (const auto c : place.path) mix(c);
+        mix(place.node);
+        mix(static_cast<std::uint32_t>(static_cast<std::int64_t>(place.offset * 10.0)));
+    }
+    for (const auto i : simulation::name_own_cargoes(own, cargo_catalog_->kinds, choice, train)) place.cars[i].cargo = net::placement_cargo(loads[i].kept());
 }
 
 std::string TrainView::placement_layout(const net::PlacementTrain& train, ConsistLayout& layout) const {
@@ -4542,11 +4657,16 @@ void TrainView::set_unit_start_state(const std::uint64_t id, const int state) {
 
 std::string TrainView::spawn(const std::string_view consist, const simulation::TrackLocation& where, const Role role,
                              const std::optional<simulation::TrainCategory> category, const std::optional<int> start_state,
-                             const std::uint8_t chocks) {
+                             const std::uint8_t chocks, const simulation::OwnCargoChoice& own_cargo) {
     const bool first = units_.empty();
     Unit unit;
     std::vector<std::unique_ptr<formats::WagonDefinition>> stock;
     if (auto error = make_unit(consist, unit, stock, {.place = &where}); !error.empty()) return error;
+    if (own_cargo.named() && cargo_catalog_) {
+        std::vector<simulation::CarCargo*> own;
+        for (auto& car : unit.cars) own.push_back(car.cargo ? &*car.cargo : nullptr);
+        (void)simulation::name_own_cargoes(own, cargo_catalog_->kinds, own_cargo, static_cast<std::uint32_t>(spawned_ + 1));
+    }
     std::string error;
     if (!unit.train->place(*network_, where.node, where.offset, where.forward, &error)) return error;
     unit.category = category;
@@ -5117,7 +5237,15 @@ std::string TrainView::save_game() const {
         for (std::size_t k = 0; k < unit.cars.size(); ++k) {
             const auto& car = unit.cars[k];
             if (!car.cargo) continue;
-            for (const auto& load : car.cargo->loads()) {
+            for (const auto& load : car.cargo->kept()) {
+                // Its file's own cargo, once somebody said which it is or took
+                // some of it out: car, kind, volume, mass left, whole mass (a
+                // game from before 2026-12-27 skips the line: loaded as ever).
+                if (load.own()) {
+                    if (load.cargo != 0 || load.mass < load.whole)
+                        out << "own=" << k << ' ' << load.cargo << ' ' << load.volume << ' ' << load.mass << ' ' << load.whole << '\n';
+                    continue;
+                }
                 out << "cargo=" << k << ' ' << load.cargo << ' ' << load.area << ' ' << load.volume << ' ' << load.mass << ' ' << load.count;
                 for (const float v : load.position) out << ' ' << v;
                 for (const float v : load.extent) out << ' ' << v;
@@ -5309,6 +5437,11 @@ std::string TrainView::load_game(const std::string& text, const bool none_allowe
                 std::getline(fields >> std::ws, load.object);
                 extra.cargo.emplace_back(car, std::move(load));
             }
+        } else if (key == "own") {
+            std::istringstream fields(value);
+            std::size_t car{};
+            simulation::CarLoad load;
+            if (fields >> car >> load.cargo >> load.volume >> load.mass >> load.whole && load.own()) extra.cargo.emplace_back(car, std::move(load));
         } else if (key == "destination") {
             std::istringstream fields(value);
             std::size_t car{};
@@ -5643,7 +5776,7 @@ std::string TrainView::save_placement(const std::string& name) const {
                 if (states[i].handbrake > 0.0f) out.handbrake = states[i].handbrake;
                 out.file = net::from_utf8(car.folder + "\\" + car.file + (car.engine ? ".eng" : ".wag"));
                 out.shoes = std::string(formats::brake_shoe_name(states[i].shoes[0])) + "," + formats::brake_shoe_name(states[i].shoes[1]);
-                if (car.cargo) out.cargo = net::placement_cargo(car.cargo->loads());
+                if (car.cargo) out.cargo = net::placement_cargo(car.cargo->kept());
                 out.destination = car_works_.line(car.key);
                 train.cars.push_back(std::move(out));
                 ++cars;
@@ -8313,12 +8446,8 @@ void TrainView::draw_hud() {
                         if (car.cargo && !car.cargo->empty()) {
                             std::string what;
                             for (const auto& load : car.cargo->loads()) {
-                                if (!load.object.empty()) {
-                                    const auto* object = cargo_catalog_ ? cargo_catalog_->object(load.object) : nullptr;
-                                    what = object ? object->name : load.object;
-                                } else if (const auto* kind = cargo_catalog_ ? cargo_catalog_->kinds.find(load.cargo) : nullptr) {
-                                    what = cargo_catalog_->name(*kind);
-                                }
+                                if (load.own() && load.cargo == 0) what = tr("not named");
+                                else if (cargo_catalog_) what = cargo_catalog_->name(load);
                                 if (!what.empty()) break;
                             }
                             // A flat car's file may give neither room nor a mass limit: its tonnes then.
@@ -11739,7 +11868,7 @@ std::vector<TrainView::CargoChange> TrainView::take_cargo_changes(const double n
     for (const auto& [train, car] : std::exchange(cargo_dirty_, {})) {
         const auto* unit = find_unit(train);
         if (!unit || car >= unit->cars.size() || !unit->cars[car].cargo) continue;
-        auto loads = unit->cars[car].cargo->loads();
+        auto loads = unit->cars[car].cargo->kept();
         for (auto& load : loads) load.arriving = 0, load.lift = 0.0f;
         out.push_back({train, car, std::move(loads)});
     }
@@ -12549,21 +12678,19 @@ void TrainView::do_car_menu_item(const CarMenu& menu, const int id) {
             // And its loads (cargo_view.hpp): a pickup's, the consist's.
             if (c.cargo && cargo_catalog_) {
                 for (const auto& load : c.cargo->loads()) {
-                    std::string what;
-                    if (!load.object.empty()) {
-                        const auto* object = cargo_catalog_->object(load.object);
-                        what = object ? object->name : load.object;
-                        if (load.count > 1) what += " x" + std::to_string(load.count);
-                    } else if (const auto* kind = cargo_catalog_->kinds.find(load.cargo)) {
-                        what = cargo_catalog_->name(*kind);
-                    }
-                    text += "\n" + (load.object.empty() ? trf("%s: %.1f t, %.1f m3", what.c_str(), load.mass * 0.001f, load.volume)
+                    auto what = cargo_catalog_->name(load);
+                    if (load.count > 1) what += " x" + std::to_string(load.count);
+                    // Not said which cargo: how much room it takes is not known.
+                    const bool cubic = load.object.empty() && (!load.own() || load.cargo != 0);
+                    text += "\n" + (cubic ? trf("%s: %.1f t, %.1f m3", what.c_str(), load.mass * 0.001f, load.volume)
                                                          : trf("%s: %.1f t", what.c_str(), load.mass * 0.001f));
                 }
             }
             // How full (RTS's "Cargo: %0.02ft, used %0.02f of %0.02f volume"):
             // the percent, the load's mass, its volume of the room.
-            if (c.cargo && c.cargo->loadable()) {
+            if (const auto* own = c.cargo ? c.cargo->own_left() : nullptr; own && own->cargo == 0) {
+                text += "\n" + trf("Loaded: %.0f %%, %.1f t", c.cargo->fill_percent(), c.cargo->load_mass() * 0.001f);
+            } else if (c.cargo && c.cargo->loadable()) {
                 text += "\n" + trf("Loaded: %.0f %%, %.2f t, %.2f of %.2f m3", c.cargo->fill_percent(), c.cargo->load_mass() * 0.001f,
                                     c.cargo->bulk_volume(), c.cargo->room());
             }

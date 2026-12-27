@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -458,6 +459,12 @@ struct WagonDefinition {
     // loaded one of a pair (empty_pair_name): the car's tare. 0: no pair, or
     // the pair is no lighter.
     float empty_pair_mass{};
+    // load_wagon: what the loaded one of a pair carries itself, kg: its mass
+    // over the empty one's, where that is the car full (loaded_pair_load);
+    // else 0 and it is its mass, no cargo (docs/cargo.md, "The loaded file's
+    // own cargo"). With it the empty one's file, for what an emptied car is.
+    float own_load{};
+    std::shared_ptr<const WagonDefinition> empty_pair;
     float wheel_radius{};       // m
     std::uint8_t wheels{};      // NumWheels
     // Coupling blocks in file order; the second is a copy of the first when
@@ -570,6 +577,20 @@ using WagonRules = std::function<WagonOverrides(const struct WagonDefinition& ca
 // that is not the car full (no more than the empty one, under half of its
 // mass or over five times it: docs/cargo.md, "A car's weight limit").
 [[nodiscard]] float loaded_pair_load(float empty_mass, float loaded_mass) noexcept;
+// The numbers that go with a car's cargo, its mass aside: the resistance, the
+// brake shoes' force, the force that throws it off the rails.
+struct PairForces {
+    Friction friction;
+    float max_brake_force{}, realistic_brake_force{}, derail_rail_force{};
+};
+// A loaded file's own or, `emptied`, its empty pair's
+// (WagonDefinition::empty_pair); what the empty one does not give is the
+// loaded one's.
+[[nodiscard]] PairForces pair_forces(const WagonDefinition& file, bool emptied);
+void put_forces(WagonDefinition& car, const PairForces& forces);
+// Whether an emptied car of the loaded file may be drawn with its empty
+// pair's shape: the same car by its length, wheels and couplers' places.
+[[nodiscard]] bool empty_pair_fits(const WagonDefinition& file) noexcept;
 // A car whose files this computer does not have, of the size (m) and mass
 // (kg) a network game's train gives it: a plain freight car with an air
 // brake, put in its place so the train is still there (openRTS, testers

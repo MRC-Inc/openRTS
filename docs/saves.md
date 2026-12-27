@@ -72,7 +72,8 @@ on, its six DLLs back, the engineer in the cab; the Pavlovsk exam saved and
 started again: its ten trains, seventy events, scripts and services the
 same. `train_test` saves a train running and braking and puts it back into
 a new one: both run on alike to the last digit, with RTS's air and the
-realistic air.
+realistic air. An automated run saves its game with the capture:
+`OPENRTS_TEST_SAVE=<file>`.
 
 ## Not yet
 

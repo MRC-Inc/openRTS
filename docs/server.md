@@ -1520,9 +1520,11 @@ nothing appears: there are none until he puts one.
   end, without reversing: a train to a quarry would hold the line for
   tens of kilometres. It needs routes in pieces from station to station,
   meetings on a single track, the choice of a track to arrive on,
-  reversing and the uncoupling of cars by where they go. The cars come
-  empty, for the installed consists name no loads: to be loaded, not
-  unloaded.
+  reversing and the uncoupling of cars by where they go.
+- **Empty or loaded** the cars come as their consist has them: the
+  installation's consists name no loads, but the loaded cars' files carry
+  one of their own (`cargo.md`, "The loaded file's own cargo", 2026-12-27):
+  such a consist goes to be unloaded, one of empty cars to be loaded.
 
 ## Industry statistics (2026-12-09)
 
@@ -1534,7 +1536,9 @@ did with the cargo (`include/openrts/server/industry_stats.hpp`):
   `cargo.md`). What grew on a car he loaded, what shrank he unloaded; an
   empty car he began to fill is a car loaded, one he emptied a car
   unloaded. The pickups have no stock (RTS's are endless), so "loaded" is
-  what went into the cars.
+  what went into the cars. A loaded file's own cargo (`cargo.md`, "The
+  loaded file's own cargo") counts so too, as "cargo not named" until it is
+  named.
 - **Moved:** the loaded cars a player's train ran 200 m or more, each
   loading once (a car loaded again counts again), and the loads'
   **tonne-kilometres** and the loaded cars' kilometres. The run is the

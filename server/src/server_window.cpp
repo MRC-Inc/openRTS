@@ -605,6 +605,16 @@ public:
             show_tab("trains");
             show_tab("log");
         }
+        // OPENRTS_TEST_PLACE (automated captures; simulation::TestPlace): a
+        // consist being placed there, put with "put".
+        if (const char* text = frames_ == 1 ? std::getenv("OPENRTS_TEST_PLACE") : nullptr) {
+            if (const auto test = simulation::read_test_place(text)) {
+                start_placement(test->consist, {.node = test->node, .offset = test->offset, .forward = true}, true);
+                if (!placing_.cars.empty()) map_.centre_on(placing_.cars.front().first, 1.0);
+                placing_.own_cargo = test->cargo;
+                if (test->put) finish_placement();
+            }
+        }
         if (frames_ == 1 && (first_tab == "power" || first_tab == "mods" || first_tab == "clock" || first_tab == "spawn")) show_tab(first_tab);
         if (first_tab.rfind("routes", 0) == 0) {
             if (frames_ == 1) show_tab("routes");
@@ -1031,6 +1041,7 @@ private:
             p.engines.push_back(i < made.records.size() && made.records[i].kind != 0);
             p.length += length;
         }
+        p.own_kinds = s_.route().own_cargo_kinds(made);
         placing_ = std::move(p);
         // The front where it was asked, the cars behind it: exactly so at a
         // path's start, else whichever way they fit, along the node first.
@@ -1186,6 +1197,7 @@ private:
         auto made = train_at(s_.route(), placing_.consist, placing_.head, number, error);
         if (made) {
             static constexpr std::uint16_t kinds[] = {kind_static, kind_player, 3, kind_traffic}; // STATIC, PLAYER, LOOSE, TRAFFIC
+            s_.route().name_own_cargo(made->cars, made->records, made->cargo, placing_.own_cargo, number);
             made->name = net::from_utf8(new_name_);
             made->kind = kinds[std::clamp(new_kind_, 0, 3)];
             made->state = static_cast<std::uint8_t>(std::clamp(new_state_, 0, 2));
@@ -1237,7 +1249,37 @@ private:
         if (ImGui::Button(tr("Turn it around (Space)"))) turn_placement();
         ImGui::SameLine();
         if (ImGui::Button(tr("Cancel (Esc)"))) cancel_placement();
-        ImGui::SameLine();
+        // Which cargo its loaded cars have (docs/cargo.md): one for all that
+        // take such a kind, or a mix, and on how many of them.
+        if (!placing_.own_kinds.empty()) {
+            auto& own = placing_.own_cargo;
+            const auto name = [&](const std::uint16_t code) {
+                for (const auto* kind : placing_.own_kinds)
+                    if (kind->code == code) return s_.game().cargo_name(kind->id);
+                return std::string(tr("not named"));
+            };
+            const auto chosen = own.mixed ? std::string(tr("a mix")) : name(own.kind);
+            // Beside the buttons, or under them in a narrow window.
+            ImGui::SameLine();
+            if (ImGui::GetContentRegionAvail().x < 330.0f + 60.0f + ImGui::CalcTextSize(tr("cars")).x + 2.0f * ImGui::GetStyle().ItemSpacing.x) ImGui::NewLine();
+            ImGui::SetNextItemWidth(330.0f);
+            if (ImGui::BeginCombo("##own_cargo", trf("cars' cargo: %s", chosen.c_str()).c_str())) {
+                if (ImGui::Selectable(tr("not named"), !own.named())) own = {.cars = own.cars};
+                if (ImGui::Selectable(tr("a mix"), own.mixed)) own = {.mixed = true, .cars = own.cars};
+                for (const auto* kind : placing_.own_kinds)
+                    if (ImGui::Selectable((name(kind->code) + "##own" + std::to_string(kind->code)).c_str(), !own.mixed && own.kind == kind->code))
+                        own = {.kind = kind->code, .cars = own.cars};
+                ImGui::EndCombo();
+            }
+            char cars[8]{};
+            if (own.cars) std::snprintf(cars, sizeof cars, "%u", static_cast<unsigned>(own.cars));
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!own.named());
+            ImGui::SetNextItemWidth(60.0f);
+            if (ImGui::InputTextWithHint((std::string(tr("cars")) + "##own_cars").c_str(), tr("all"), cars, sizeof cars, ImGuiInputTextFlags_CharsDecimal))
+                own.cars = static_cast<std::uint32_t>(std::clamp(std::atoi(cars), 0, 9999));
+            ImGui::EndDisabled();
+        }
         ImGui::TextDisabled("%s", tr("drag it along the track; a click on another track moves it there; Left / Right: 1 m, with Shift 10 m"));
         (void)trouble;
     }
@@ -3766,6 +3808,9 @@ private:
         std::string overlaps; // the train it runs into, empty none
         int grabbed = -1;
         std::uint32_t moving = 0; // a standing train put again (replace_train), 0: a consist
+        // What its loaded cars' cargo may be, and which it is said to be.
+        std::vector<const formats::CargoKind*> own_kinds;
+        simulation::OwnCargoChoice own_cargo;
     } placing_;
     char menu_filter_[64]{};
     mods::PanelState mods_panel_; // the «Моды» tab's fields being typed

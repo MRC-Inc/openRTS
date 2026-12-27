@@ -130,6 +130,33 @@ void new_train_chocks(int& chocks) {
     ImGui::Combo("##new_chocks", &chocks, labels, 4);
 }
 
+void new_train_cargo(simulation::OwnCargoChoice& choice, const std::vector<std::pair<std::uint16_t, std::string>>& cargoes) {
+    if (cargoes.empty()) return;
+    const auto found = std::find_if(cargoes.begin(), cargoes.end(), [&](const auto& c) { return c.first == choice.kind; });
+    const std::string chosen = choice.mixed ? std::string(tr("a mix")) : found != cargoes.end() ? found->second : std::string(tr("not named"));
+    // The field beside the list, or under it in a narrow panel.
+    const float room = ImGui::GetContentRegionAvail().x;
+    const float width = (std::min)(330.0f, room);
+    const float field = 60.0f + ImGui::CalcTextSize(tr("cars")).x + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetNextItemWidth(width);
+    if (ImGui::BeginCombo("##new_cargo", trf("cars' cargo: %s", chosen.c_str()).c_str())) {
+        if (ImGui::Selectable(tr("not named"), !choice.named())) choice = {.cars = choice.cars};
+        if (ImGui::Selectable(tr("a mix"), choice.mixed)) choice = {.mixed = true, .cars = choice.cars};
+        for (const auto& [kind, name] : cargoes)
+            if (ImGui::Selectable((name + "##cargo" + std::to_string(kind)).c_str(), !choice.mixed && choice.kind == kind)) choice = {.kind = kind, .cars = choice.cars};
+        ImGui::EndCombo();
+    }
+    // On the first so many of them from the head; empty or 0: on all.
+    char cars[8]{};
+    if (choice.cars) std::snprintf(cars, sizeof cars, "%u", static_cast<unsigned>(choice.cars));
+    if (width + field <= room) ImGui::SameLine();
+    ImGui::BeginDisabled(!choice.named());
+    ImGui::SetNextItemWidth(60.0f);
+    if (ImGui::InputTextWithHint((std::string(tr("cars")) + "##new_cargo_cars").c_str(), tr("all"), cars, sizeof cars, ImGuiInputTextFlags_CharsDecimal))
+        choice.cars = static_cast<std::uint32_t>(std::clamp(std::atoi(cars), 0, 9999));
+    ImGui::EndDisabled();
+}
+
 void new_train_kind_and_state(int& kind, int& state) {
     static constexpr const char* kinds[] = {"STATIC", "PLAYER", "LOOSE", "TRAFFIC"};
     const char* states[] = {tr("Cold"), tr("Switched on"), tr("Running")};
@@ -786,6 +813,17 @@ void ConsolePanel::draw(NetSession& net, TrainView& trains, TrackControl* map, c
                 }
             }
             // A new train.
+            // OPENRTS_TEST_PLACE (automated captures; track_control.cpp): its consist chosen.
+            if (static bool asked = false; const char* text = std::exchange(asked, true) ? nullptr : std::getenv("OPENRTS_TEST_PLACE")) {
+                if (const auto test = simulation::read_test_place(text)) {
+                    for (const auto& path : trains.consist_list())
+                        if (consist_name(path) == test->consist) consist_ = own_cargo_of_ = path;
+                    TrainView::ConsistLayout layout;
+                    if (!consist_.empty() && trains.consist_layout(consist_, layout).empty()) own_cargoes_ = std::move(layout.own_cargoes);
+                    own_cargo_ = test->cargo;
+                    ImGui::SetNextItemOpen(true);
+                }
+            }
             if (ImGui::CollapsingHeader(tr("New train"))) {
                 ImGui::SetNextItemWidth(-FLT_MIN);
                 ImGui::InputTextWithHint("##consist_filter", tr("filter the consists"), consist_filter_, sizeof consist_filter_);
@@ -816,6 +854,14 @@ void ConsolePanel::draw(NetSession& net, TrainView& trains, TrackControl* map, c
                 new_train_kind_and_state(new_kind_, new_state_);
                 ImGui::SameLine();
                 new_train_chocks(new_chocks_);
+                if (consist_ != own_cargo_of_) {
+                    own_cargo_of_ = consist_;
+                    own_cargo_ = {};
+                    TrainView::ConsistLayout layout;
+                    own_cargoes_.clear();
+                    if (!consist_.empty() && trains.consist_layout(consist_, layout).empty()) own_cargoes_ = std::move(layout.own_cargoes);
+                }
+                new_train_cargo(own_cargo_, own_cargoes_);
                 ImGui::BeginDisabled(consist_.empty() || path_.empty());
                 if (ImGui::Button(tr("Put it on the track"))) {
                     // By its cars: the consist is ours, the server needs only the cars.
@@ -827,6 +873,7 @@ void ConsolePanel::draw(NetSession& net, TrainView& trains, TrackControl* map, c
                         place->kind = static_cast<std::uint16_t>(new_train_kind(new_kind_));
                         place->state = static_cast<std::uint8_t>(new_state_);
                         put_chocks(*place, static_cast<std::uint8_t>(new_chocks_));
+                        trains.name_own_cargo(*place, own_cargo_);
                         net.send_place(*place);
                     } else {
                         net.note(consist_name(consist_) + ": " + error);

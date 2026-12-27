@@ -74,7 +74,7 @@ formats::WagonDefinition wagon() {
 std::shared_ptr<const industry::RouteIndustries> made_up(const simulation::TrackNetwork& network) {
     auto route = std::make_shared<industry::RouteIndustries>();
     auto type = gondola_type();
-    type.filenames = {"gondola.wag"};
+    type.filenames = {"gondola.wag", "gondola-1e.wag"};
     route->descriptions.wagons.push_back(std::move(type));
     route->industries = quarry_yard().build(network);
     return route;
@@ -336,6 +336,62 @@ void full_by_weight() {
     check(text(game.cars_going(*a)) == "2 " + trestle + " x1; ", "30 t of 30: to the trestle: " + text(game.cars_going(*a)));
 }
 
+// A loaded file's own cargo (docs/cargo.md): its car goes to be unloaded,
+// named by nobody to the nearest that works such a car, then to be loaded.
+void loaded_files() {
+    auto network = station();
+    auto full = wagon();
+    full.own_load = 40000.0f;
+    full.mass += 40000.0f;
+    Recorder rec;
+    server::ServerOptions options;
+    options.route_id = "testroute";
+    options.protocol = 2;
+    server::GameServer game(rec, options, *network, nullptr);
+    game.set_industries(made_up(*network));
+    std::string error;
+    double now = 0.0;
+    game.tick(now);
+    const auto pass = [&](const double seconds) {
+        for (double t = 0.0; t < seconds; t += 0.25) game.tick(now += 0.25);
+    };
+    // Its file is known by its empty pair's WagonType (gondola*e.wag here).
+    const auto a = game.add_train(rake(full, {u"t\\gondola-1f.wag"}, 700.0, 2001), error);
+    check(a.has_value(), "a loaded car: " + error);
+    if (!a) return;
+    pass(1.5);
+    check(text(game.cars_going(*a)).starts_with("2 "), "loaded as it is put: to be unloaded: " + text(game.cars_going(*a)));
+    net::OpenrtsCarCargo cargo{.train = *a, .car = 0};
+    const auto told = [&](const std::uint16_t kind, const float left) {
+        cargo.own = net::OpenrtsCarCargo::Own{.cargo = kind, .volume = left / 1000.0f, .mass = left, .whole = 40000.0f};
+        const auto body = net::encode_openrts_car_cargo(cargo);
+        game.set_train_cargo(*a, {net::Bytes(body.begin() + 8, body.end())});
+        pass(1.5);
+        return text(game.cars_going(*a));
+    };
+    const auto gravel = formats::CargoKinds{}.find(std::string_view("gravel"))->code;
+    check(told(gravel, 40000.0f) == "2 " + trestle + " x1; ", "gravel: to the trestle");
+    check(told(gravel, 10000.0f) == "2 " + trestle + " x1; ", "a part of it out: there yet");
+    check(told(0, 0.0f) == "1 " + quarry + " x1; ", "out: to be loaded at the quarry");
+
+    // Named by hand, a car a time (the consoles' train sheet).
+    const auto b = game.add_train(rake(full, {u"t\\gondola-1f.wag", u"t\\gondola-1f.wag"}, 300.0, 2003), error);
+    check(b.has_value(), "two more: " + error);
+    if (!b) return;
+    pass(1.5);
+    const auto ids = game.car_numbers(*b);
+    check(ids.size() == 2 && game.name_own_cargo(*b, {ids[1]}, "GRAVEL") == std::vector<std::uint64_t>{ids[1]}, "gravel, any case, in the second alone");
+    pass(1.5);
+    auto loads = game.car_loads(*b);
+    check(loads.size() == 2 && loads[0][0].cargo == server::IndustryStats::unnamed_cargo && loads[1][0].cargo == "gravel" && loads[1][0].mass_kg == 40000.0, "as much as there was");
+    check(game.name_own_cargo(*b, ids, "oil").empty() && game.name_own_cargo(*b, ids, "nothing like it").empty() && game.name_own_cargo(*b, {ids[0] + 100}, "gravel").empty(),
+          "not a cargo such a car does not take, no such cargo, no such car");
+    check(game.name_own_cargo(*b, ids, "not named").size() == 2 && game.car_loads(*b)[1][0].cargo == server::IndustryStats::unnamed_cargo, "and taken off");
+    const auto emptied = net::encode_openrts_car_cargo({.train = *b, .car = 0, .own = net::OpenrtsCarCargo::Own{.whole = 40000.0f}});
+    game.set_train_cargo(*b, {net::Bytes(emptied.begin() + 8, emptied.end())});
+    check(game.name_own_cargo(*b, ids, "gravel") == std::vector<std::uint64_t>{ids[1]}, "nothing left in the first: not named");
+}
+
 // Kuban: the server's own reading of its world, a consist of the installation
 // put where the route's quarry is not, the console's command.
 void content(const std::string& root) {
@@ -394,6 +450,7 @@ int main(int argc, char* argv[]) {
     } else {
         network_game();
         full_by_weight();
+        loaded_files();
         route_without();
     }
     if (failures == 0) std::cout << "car destinations: ok\n";

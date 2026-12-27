@@ -2,7 +2,11 @@
 // limit"): the pair's name and load, read from the cars' files; a tank filled
 // at a rack up to it; MaximumWeight before it; no pair and a pair that is not
 // the car full; a crane's cars; loads over the limit (an old save's, a
-// consist's). With an installation: its cars that get such a limit, listed.
+// consist's). The loaded file's own cargo (docs/cargo.md, "The loaded file's
+// own cargo"): how much it is, unloaded at a trestle, a rack, by a crane, the
+// car its empty pair after that and loaded again; its mass counted once by
+// the programs that know of it and by those that do not. With an
+// installation: its cars that get such a limit or have such a cargo, listed.
 
 #include <algorithm>
 #include <array>
@@ -11,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,6 +26,7 @@
 #include <openrts/formats/cargo.hpp>
 #include <openrts/formats/rolling_stock.hpp>
 #include <openrts/industry/destination.hpp>
+#include <openrts/net/play.hpp>
 #include <openrts/net/world.hpp>
 #include <openrts/simulation/cargo.hpp>
 
@@ -125,6 +131,11 @@ void files() {
     // A section lettered "e": the .wag beside it is no pair of its.
     write("loco-1e.eng", wagon("92t") + "Engine ( loco Type ( Electric ) )\n");
     write("loco-1f.wag", wagon("184t"));
+    // Loaded and empty of other brake forces and shapes; one of another length.
+    write("two-1f.wag", "Wagon ( tank\n\tType ( Freight )\n\tWagonShape ( full.s )\n\tSize ( 3.26m 4.64m 12.02m )\n\tMass ( 92t )\n\tTripleValveRatio ( 2.5 )\n\tMaxBrakeForce ( 34kN )\n\tWheelRadius ( 0.475m )\n)\n");
+    write("two-1e.wag", "Wagon ( tank\n\tType ( Freight )\n\tWagonShape ( empty.s )\n\tSize ( 3.26m 4.6m 12.05m )\n\tMass ( 24t )\n\tTripleValveRatio ( 2.5 )\n\tMaxBrakeForce ( 24kN )\n\tWheelRadius ( 0.475m )\n)\n");
+    write("long-1f.wag", "Wagon ( tank\n\tType ( Freight )\n\tWagonShape ( full.s )\n\tSize ( 3.26m 4.64m 12.02m )\n\tMass ( 92t )\n\tTripleValveRatio ( 2.5 )\n)\n");
+    write("long-1e.wag", "Wagon ( tank\n\tType ( Freight )\n\tWagonShape ( empty.s )\n\tSize ( 3.26m 4.64m 14.02m )\n\tMass ( 24t )\n\tTripleValveRatio ( 2.5 )\n)\n");
     core::Vfs vfs;
     vfs.mount_directory(root);
     vfs.build_index();
@@ -142,7 +153,292 @@ void files() {
     check(car("same-1e").pair_load == 0.0f && car("little-1e").pair_load == 0.0f, "a pair that is not the car full: none");
     check(near(car("told-1e").pair_load, 60000.0f, 1.0f), "both masses with their companions': " + std::to_string(car("told-1e").pair_load));
     check(car("loco-1e", true).pair_load == 0.0f, "an engine: none");
+
+    // The loaded one's own cargo and its empty pair's numbers.
+    const auto full = car("one-1f"), empty = car("one-1e");
+    check(near(full.own_load, 68000.0f, 1.0f) && full.empty_pair && near(full.empty_pair->mass, 24000.0f, 1.0f), "the loaded one carries 68 t of its own");
+    check(empty.own_load == 0.0f && !empty.empty_pair && car("same-1f").own_load == 0.0f && car("little-1f").own_load == 0.0f && !car("little-1f").empty_pair,
+          "not the empty one, nor one whose pair is no lighter or hardly lighter");
+    check(car("loco-1f").own_load == 0.0f, "nor one whose pair is an engine");
+    const auto two = car("two-1f");
+    const auto loaded = formats::pair_forces(two, false), out = formats::pair_forces(two, true);
+    check(near(loaded.max_brake_force, two.brakes.max_brake_force) && two.brakes.max_brake_force > 0.0f, "loaded: its own brake force");
+    check(two.empty_pair && near(out.max_brake_force, two.empty_pair->brakes.max_brake_force) && out.max_brake_force < loaded.max_brake_force, "emptied: the empty one's");
+    check(formats::empty_pair_fits(two), "one car by size: drawn as the empty one");
+    check(car("long-1f").own_load > 0.0f && !formats::empty_pair_fits(car("long-1f")), "another length: its cargo all the same, not its look");
     std::filesystem::remove_all(root, ignored);
+}
+
+// A hopper car of the installation's kind: 24 t empty, 92 t loaded, 75 m³.
+formats::WagonCargoDescription hopper() {
+    formats::WagonCargoDescription d;
+    d.name = "Hopper";
+    d.loading = formats::cargo_pile | formats::cargo_dump;
+    d.capacity = 0.5f;
+    d.dump_speed = 5.0f;
+    d.dump_max_velocity = 1.0f;
+    return d;
+}
+constexpr std::array<float, 3> hopper_size{3.0f, 4.0f, 12.5f};
+
+simulation::Pickup trestle() {
+    formats::PickupDescription d;
+    d.type = 13;
+    d.speed = 5.0f;
+    simulation::Pickup pickup(d, kinds);
+    pickup.set_state(PickupState::active);
+    return pickup;
+}
+
+void own_at_a_trestle() {
+    const auto description = hopper();
+    simulation::CarCargo car(&description, hopper_size, 0.0f, 68000.0f);
+    check(car.loads().size() == 1 && car.own_left() && car.own_left()->cargo == 0 && car.load_mass() == 68000.0f, "68 t on it from the start, nobody said of what");
+    check(car.mass_over_file() == 0.0f && near(car.fill_percent(), 100.0f, 0.01f) && !car.emptied(), "it weighs as its file to the kilogram; full");
+    check(industry::next_action(car, kinds, Action::load) == Action::unload, "to be unloaded");
+    check(car.space_for(kind("coal")) == 0.0f && car.move_bulk(kind("coal"), 5.0f) == 0.0f, "nothing goes on top of it");
+
+    auto point = trestle();
+    std::vector<simulation::PickupCar> at{{.cargo = &car, .area = 0, .in_reach = true}};
+    for (int i = 0; i < 6; ++i) (void)point.step(1.0f, at);
+    const float left = car.load_mass();
+    check(left > 30000.0f && left < 50000.0f && near(car.mass_over_file(), left - 68000.0f, 0.5f), "part of it out: " + std::to_string(left));
+    check(!car.emptied() && near(car.fill_percent(), left / 680.0f, 0.1f), "the car loaded yet, by what is left");
+    check(industry::next_action(car, kinds, Action::load) == Action::unload, "still to be unloaded");
+    (void)fill(point, car);
+    check(point.state() == PickupState::done && car.empty() && car.emptied(), "the trestle ends by itself");
+    check(car.mass_over_file() == -68000.0f && car.fill_percent() == 0.0f, "the car is its empty pair to the kilogram");
+    check(industry::next_action(car, kinds, Action::load) == Action::load, "to be loaded");
+
+    // Loaded again as the empty one is.
+    check(near(car.mass_limit(), 68000.0f) && near(car.move_bulk(kind("coal"), 500.0f) * kind("coal").density, 68000.0f, 1.0f) == (68000.0f / kind("coal").density <= car.room()),
+          "up to the pair's load, or its room");
+    check(near(car.mass_over_file(), car.load_mass() - 68000.0f, 0.5f) && !car.own_left(), "by what was poured into it");
+
+    // A WagonType's limit under what the file carries: full, not over it.
+    auto weak = hopper();
+    weak.maximum_weight = 40000.0f / (3.0f * 4.0f * 12.5f);
+    simulation::CarCargo ballast(&weak, hopper_size, 0.0f, 63000.0f);
+    check(near(ballast.mass_limit(), 63000.0f, 1.0f) && near(ballast.fill_percent(), 100.0f, 0.01f) && ballast.space_for(kind("coal")) == 0.0f, "63 t in a car of 40: 100 %");
+
+    // One that bears more: full all the same, nothing on top of it.
+    auto strong = hopper();
+    strong.maximum_weight = 90000.0f / (3.0f * 4.0f * 12.5f);
+    simulation::CarCargo grain(&strong, hopper_size, 0.0f, 47000.0f);
+    check(grain.name_own_load(&kind("coal")) && near(grain.fill_percent(), 100.0f, 0.01f) && grain.space_for(kind("coal")) == 0.0f
+              && grain.move_bulk(kind("coal"), 5.0f) == 0.0f,
+          "47 t of coal in a car of 90: full");
+    (void)grain.move_bulk(kind("coal"), -500.0f);
+    check(grain.emptied() && near(grain.mass_limit(), 90000.0f, 1.0f), "emptied: what its WagonType bears");
+
+    // Too fast for it, as any load.
+    simulation::CarCargo fast(&description, hopper_size, 0.0f, 68000.0f);
+    std::vector<simulation::PickupCar> passing{{.cargo = &fast, .speed = 3.0f, .area = 0, .in_reach = true}};
+    auto other = trestle();
+    const auto step = other.step(1.0f, passing);
+    check(step.too_fast && fast.mass_over_file() == 0.0f, "too fast over the trestle: nothing falls");
+}
+
+void own_at_a_rack() {
+    const auto description = tank();
+    simulation::CarCargo car(&description, tank_size, 0.0f, 68000.0f);
+    // A trestle takes nothing out of a tank car nobody has named the cargo of.
+    auto point = trestle();
+    std::vector<simulation::PickupCar> at{{.cargo = &car, .area = 0, .in_reach = true}};
+    (void)point.step(1.0f, at);
+    check(car.mass_over_file() == 0.0f, "a trestle: nothing out of a tank car");
+    auto oil = rack("oil");
+    check(fill(oil, car) < 3 && car.mass_over_file() == 0.0f, "a rack pours nothing into it");
+    (void)oil.toggle(true);
+    for (int i = 0; i < 60; ++i) (void)oil.step(1.0f, at);
+    const float left = car.load_mass();
+    check(left > 0.0f && left < 68000.0f && near(car.mass_over_file(), left - 68000.0f, 0.5f), "drained at it: " + std::to_string(left));
+    for (int i = 0; i < 600; ++i) (void)oil.step(1.0f, at);
+    check(car.emptied() && car.mass_over_file() == -68000.0f, "to the last of it");
+    (void)oil.toggle(false);
+    auto again = rack("oil");
+    (void)fill(again, car);
+    check(near(car.load_mass(), (std::min)(68000.0f, tank_room * kind("oil").density), 5.0f), "and filled again: " + std::to_string(car.load_mass()));
+    // A coal loader has nothing to do with a tank car.
+    simulation::CarCargo wrong(&description, tank_size, 0.0f, 68000.0f);
+    check(!wrong.name_own_load(&kind("coal")) && wrong.name_own_load(&kind("oil")), "its cargo: oil, not coal");
+    check(near(wrong.load_mass(), 68000.0f) && wrong.mass_over_file() == 0.0f && wrong.own_left()->cargo == kind("oil").code, "named: the same mass");
+    check(wrong.own_left()->volume <= wrong.room() + 1e-3f, "no more of it than the car holds");
+}
+
+void own_at_a_crane() {
+    formats::WagonCargoDescription flat;
+    flat.name = "Flatcar";
+    flat.loading = formats::cargo_container | formats::cargo_stack;
+    formats::CargoLoadingArea area;
+    area.box = {.low = {-1.5f, 1.3f, -9.0f}, .high = {1.5f, 6.0f, 9.0f}};
+    flat.areas.push_back(area);
+    simulation::CarCargo car(&flat, {3.29f, 2.0f, 14.36f}, 0.0f, 40000.0f);
+    formats::CargoObject container;
+    container.id = "Container20_6";
+    container.loading = formats::cargo_container;
+    container.size = formats::CargoBox{.low = {-1.3f, 1.3f, -6.05f}, .high = {1.3f, 3.9f, 6.05f}};
+    container.mass = 24000.0f;
+    std::string why;
+    check(car.place_objects(container, 304, 24000.0f, 1, 0, simulation::CargoPlacement::center, true, &why) == 0 && why == "The car is loaded: unload it first",
+          "no container onto what lies there: " + why);
+    check(car.own_unloads_at(formats::cargo_container) && !car.own_unloads_at(formats::cargo_pile | formats::cargo_dump), "a crane works it, a trestle does not");
+    auto point = trestle();
+    std::vector<simulation::PickupCar> at{{.cargo = &car, .area = 1, .in_reach = true}};
+    (void)point.step(1.0f, at);
+    check(car.mass_over_file() == 0.0f, "a trestle: nothing off a flat car");
+    check(car.unload(0) && car.emptied() && car.mass_over_file() == -40000.0f, "taken off at once, whole");
+    check(car.place_objects(container, 304, 24000.0f, 1, 0, simulation::CargoPlacement::center, true, &why) == 1 && near(car.mass_over_file(), -16000.0f), "a container instead");
+}
+
+// 0x461C's body as openRTS 0.79.0 and 0.80.0 read it: the loads and nothing
+// past them; its cars weigh as their files say with the loads on top.
+std::optional<float> old_program_mass(const net::ByteView body, const float file_mass) {
+    net::WireReader r(body);
+    (void)r.u32();
+    (void)r.u32();
+    if (r.u8() != 'o' || r.u8() != 1 || !r.ok()) return std::nullopt;
+    const auto n = r.u32();
+    if (!r.ok() || n > 10000) return std::nullopt;
+    float mass = file_mass;
+    for (std::uint32_t i = 0; i < n && r.ok(); ++i) {
+        (void)r.u16();
+        (void)r.text_u16();
+        (void)r.i32();
+        (void)r.f32();
+        mass += r.f32();
+        (void)r.i32();
+        for (int k = 0; k < 6; ++k) (void)r.f32();
+    }
+    return r.ok() ? std::optional(mass) : std::nullopt;
+}
+
+void own_kept_and_sent() {
+    const auto description = hopper();
+    const auto body = [](const simulation::CarCargo& car) { return net::encode_openrts_car_cargo(net::car_cargo_of(7, 3, car.kept())); };
+    const auto received = [&](const net::Bytes& bytes) {
+        simulation::CarCargo car(&description, hopper_size, 0.0f, 68000.0f);
+        const auto cargo = net::decode_openrts_car_cargo(bytes);
+        check(cargo.has_value(), "a body read");
+        if (cargo) car.restore(net::car_loads(*cargo));
+        return car;
+    };
+    simulation::CarCargo car(&description, hopper_size, 0.0f, 68000.0f);
+    check(net::placement_cargo(car.kept()).empty(), "untouched: nothing in a placement, as before");
+    check(received(body(car)).mass_over_file() == 0.0f, "whole, sent and read");
+    check(near(old_program_mass(body(car), 92000.0f).value_or(0.0f), 92000.0f), "0.80.0 weighs it 92 t, not 160");
+
+    check(near(car.move_bulk({}, -car.bulk_volume() * 0.25f), -car.room() * 0.25f, 0.01f), "a quarter out");
+    auto there = received(body(car));
+    check(near(there.load_mass(), 51000.0f, 1.0f) && near(there.mass_over_file(), -17000.0f, 1.0f) && near(there.bulk_volume(), car.bulk_volume(), 0.01f), "three quarters there");
+    check(near(old_program_mass(body(car), 92000.0f).value_or(0.0f), 92000.0f), "0.80.0: loaded as its file says");
+    check(car.name_own_load(&kind("coal")) && received(body(car)).own_left()->cargo == kind("coal").code && near(received(body(car)).load_mass(), 51000.0f, 1.0f), "with its cargo named");
+
+    car.unload_all();
+    check(car.kept().size() == 1 && car.kept().front().own() && car.kept().front().mass == 0.0f, "emptied: said so");
+    check(received(body(car)).emptied() && received(body(car)).mass_over_file() == -68000.0f, "and empty there");
+    check(near(old_program_mass(body(car), 92000.0f).value_or(0.0f), 92000.0f), "0.80.0: loaded, as before");
+    const auto placed = net::placement_cargo(car.kept());
+    const auto back = net::placement_loads(placed);
+    simulation::CarCargo again(&description, hopper_size, 0.0f, 68000.0f);
+    if (back) again.restore(*back);
+    check(back && again.emptied(), "a placement keeps it empty");
+
+    // Coal poured into the emptied one: 0.80.0 has it over the file's load,
+    // as it does with every load it is told of.
+    (void)car.move_bulk(kind("coal"), 20.0f);
+    check(near(received(body(car)).load_mass(), 20.0f * kind("coal").density, 1.0f) && received(body(car)).emptied(), "coal in it, its own out");
+
+    // What an older program sends: no word of the file's own cargo.
+    const auto old = net::encode_openrts_car_cargo({.train = 7, .car = 3});
+    check(received(old).mass_over_file() == 0.0f && received(old).own_left(), "an old program's body: loaded as the file");
+    check(received(net::with_own_cargo(old, body(car))).emptied(), "with what the server kept: emptied");
+    check(net::with_own_cargo(body(car), old) == body(car) && net::with_own_cargo(old, old) == old, "nothing to add: the body as it is");
+    // Another installation's file of that car carries less: the same share.
+    auto half = net::car_cargo_of(7, 3, {{.volume = 30.0f, .mass = 30000.0f, .whole = 60000.0f}});
+    check(near(received(net::encode_openrts_car_cargo(half)).load_mass(), 34000.0f, 1.0f), "half of this file's");
+    half.own->mass = std::nanf("");
+    check(received(net::encode_openrts_car_cargo(half)).mass_over_file() == 0.0f, "no number: as the file");
+    // Told of a car whose file here has no cargo of its own.
+    simulation::CarCargo other(&description, hopper_size, 68000.0f);
+    other.restore(net::car_loads(net::car_cargo_of(7, 3, {{.volume = 30.0f, .mass = 30000.0f, .whole = 60000.0f}})));
+    check(other.empty() && other.mass_over_file() == 0.0f, "nothing of it on a car that has none");
+}
+
+// A train's own cargoes named at once: one kind, the first so many, a mix.
+void own_of_a_train() {
+    const auto pile = hopper();
+    formats::WagonCargoDescription tank;
+    tank.loading = formats::cargo_liquid;
+    tank.capacity = 0.6f;
+    // From the head: a locomotive, a hopper, a tank car, an empty hopper, five hoppers.
+    std::vector<simulation::CarCargo> cars;
+    const auto fresh = [&] {
+        cars.clear();
+        cars.emplace_back();
+        cars.emplace_back(&pile, hopper_size, 0.0f, 68000.0f);
+        cars.emplace_back(&tank, hopper_size, 0.0f, 60000.0f);
+        cars.emplace_back(&pile, hopper_size, 68000.0f);
+        for (int i = 0; i < 5; ++i) cars.emplace_back(&pile, hopper_size, 0.0f, 68000.0f);
+        std::vector<simulation::CarCargo*> own(cars.size());
+        for (std::size_t i = 1; i < cars.size(); ++i) own[i] = &cars[i];
+        return own;
+    };
+    const auto name = [&](const simulation::OwnCargoChoice& choice, const std::uint32_t train = 2001) {
+        return simulation::name_own_cargoes(fresh(), kinds, choice, train);
+    };
+    const auto coal = kind("coal").code;
+    using Places = std::vector<std::size_t>;
+    check(name({}).empty() && name({.cars = 3}).empty() && cars[1].own_left()->cargo == 0, "nothing chosen: not named");
+    check(name({.kind = coal}) == Places{1, 4, 5, 6, 7, 8}, "coal in every hopper, not in the tank car");
+    check(name({.kind = coal, .cars = 3}) == Places{1, 4, 5}, "in the first three that take it, past those that do not");
+    check(cars[5].own_left()->cargo == coal && cars[6].own_left()->cargo == 0 && cars[2].own_left()->cargo == 0 && cars[3].empty(), "the rest not named");
+    check(name({.kind = coal, .cars = 500}) == Places{1, 4, 5, 6, 7, 8}, "more than there are: all of them");
+    check(name({.kind = 60000}).empty(), "a kind the game does not know");
+
+    const auto mixed = [&](const std::uint32_t train, const std::uint32_t count = 0) {
+        check(name({.mixed = true, .cars = count}, train).size() == (count ? count : 7u), "a mix: each loaded car has one");
+        std::vector<std::uint16_t> out;
+        for (const auto& car : cars) out.push_back(car.own_left() ? car.own_left()->cargo : std::uint16_t{});
+        return out;
+    };
+    const auto first = mixed(2001);
+    for (std::size_t i = 1; i < cars.size(); ++i) {
+        if (i == 3) continue;
+        const auto* got = kinds.find(first[i]);
+        check(got && (got->loading & (i == 2 ? formats::cargo_liquid : formats::cargo_pile)) != 0, "car " + std::to_string(i) + ": a kind it takes");
+        check(cars[i].mass_over_file() == 0.0f, "its mass as the file has it");
+    }
+    check(mixed(2001) == first, "the same train, the same cargoes");
+    std::set<std::uint16_t> seen;
+    bool differ = false;
+    for (std::uint32_t train = 2001; train < 2041; ++train) {
+        const auto now = mixed(train);
+        differ = differ || now != first;
+        for (std::size_t i = 4; i < now.size(); ++i) seen.insert(now[i]);
+    }
+    std::size_t piles = 0;
+    for (const auto& k : kinds.all()) piles += (k.loading & formats::cargo_pile) != 0 ? 1 : 0;
+    check(differ && seen.size() == piles, "another train, others: " + std::to_string(seen.size()) + " of the " + std::to_string(piles) + " kinds seen");
+    const auto two = mixed(2001, 2);
+    check(two[1] == first[1] && two[2] == first[2] && two[4] == 0, "a mix on the first two: the same ones there, the rest not named");
+}
+
+void own_by_the_file_name() {
+    formats::CargoDescriptions types;
+    formats::parse_cargo_descriptions(R"(SIMISA@@@@@@@@@@JINX0D0t______
+
+WagonTypes (
+	WagonType ( Name ( "Hopper" ) WagonName ( Pattern ( "*Hopper*e.wag" ) ) LoadingType ( PILE ) LoadingType ( DUMP ) Capacity ( 0.5 ) )
+)
+)", types);
+    using simulation::CarCargo;
+    if (types.find("My_Hopper-1e.wag")) {
+        check(CarCargo::wagon_type(types, "My_Hopper-1f.wag", 68000.0f) == types.find("My_Hopper-1e.wag"), "the loaded one is worked as its empty one");
+        check(!CarCargo::wagon_type(types, "My_Hopper-1f.wag", 0.0f) && !CarCargo::wagon_type(types, "My_Tank-1f.wag", 68000.0f), "not without a cargo of its own, nor of no WagonType");
+    } else {
+        check(false, "the test's RTSCargo.dat not read");
+    }
 }
 
 void tank_at_a_rack() {
@@ -271,6 +567,31 @@ void content(const std::string& root_text) {
         }
     }
     std::printf("%zu cars limited by their loaded pair\n", listed);
+    // And the loaded ones with a cargo of their own.
+    std::size_t own = 0, untyped = 0, looks = 0;
+    for (const auto& folder : vfs.list(*core::VirtualPath::parse("TRAINS/TRAINSET"))) {
+        if (!folder.directory) continue;
+        const std::string folder_name(folder.path.filename());
+        for (const auto& entry : vfs.list(folder.path)) {
+            const std::string file(entry.path.filename());
+            if (entry.directory || file.size() < 6 || core::fold_case(file.substr(file.size() - 5)) != core::fold_case("f.wag")) continue;
+            const auto name = file.substr(0, file.size() - 4);
+            const auto car = formats::load_wagon(vfs, folder_name, name, false);
+            if (!car.ok() || car.own_load <= 0.0f) continue;
+            const auto cargo = simulation::CarCargo::of(descriptions, file, car);
+            if (!cargo.loadable()) {
+                ++untyped;
+                std::printf("  %s/%s: %.1f t, no WagonType\n", folder_name.c_str(), name.c_str(), car.own_load / 1000.0f);
+                continue;
+            }
+            ++own;
+            looks += formats::empty_pair_fits(car) ? 1 : 0;
+            check(cargo.mass_over_file() == 0.0f && cargo.own_left() != nullptr, name + ": weighs as its file");
+            std::printf("  %s/%s: %.1f t of its own, %s, %.0f %%, %.1f m3%s\n", folder_name.c_str(), name.c_str(), car.own_load / 1000.0f,
+                        cargo.description()->name.c_str(), cargo.fill_percent(), cargo.room(), formats::empty_pair_fits(car) ? "" : ", another size");
+        }
+    }
+    std::printf("%zu loaded cars with a cargo of their own, %zu drawn as their empty pairs once it is out, %zu of no WagonType\n", own, looks, untyped);
     const std::vector<std::pair<std::string, float>> known{{"RTSFr_Tanker/rzFr_Tanker-0007e", 68000.0f}, {"zdsFr_Tanker/zdsFr_Tanker-0003e", 40700.0f}, {"zdsFr_Tanker/zdsFr_Tanker-0006e", 22700.0f}};
     for (const auto& [car, limit] : known) {
         const auto slash = car.find('/');
@@ -293,6 +614,12 @@ int main(int argc, char* argv[]) {
         tank_at_a_rack();
         which_limit();
         loaded_over_it();
+        own_at_a_trestle();
+        own_at_a_rack();
+        own_at_a_crane();
+        own_kept_and_sent();
+        own_by_the_file_name();
+    own_of_a_train();
     }
     if (failures == 0) std::cout << "loaded pair: ok\n";
     return failures == 0 ? 0 : 1;

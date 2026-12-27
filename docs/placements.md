@@ -87,7 +87,9 @@ end
 - `cargo` (the server's since 2026-12-12, the single player's since
   2026-12-25): the car's loads, the `car_cargo` body after the train and
   the car; put again, the car is loaded so, and the pickups work the load
-  as before. A car without the line comes empty.
+  as before. A car without the line comes as its file has it: empty, or with
+  the loaded file's own cargo (`cargo.md`), of which the line's tail tells
+  what is left.
 - `destination` (2026-12-25): where the car goes to be loaded or unloaded
   (docs/cargo.md, "Destinations"), chosen by openRTS (`auto`) or by hand,
   the place by its siding's label; `none hand`: left out by hand. Put

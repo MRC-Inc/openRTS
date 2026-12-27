@@ -78,6 +78,7 @@ public:
             std::uint16_t kind{};   // RTS's: 0 STATIC, 1 PLAYER, 2 TRAFFIC, 3 LOOSE
             std::uint8_t state{};   // 0 cold, 1 on, 2 running
             std::uint8_t chocks{};  // under its head 1, its tail 2 (RTS's PlaceDrag)
+            simulation::OwnCargoChoice own_cargo; // its loaded cars' (docs/cargo.md)
         };
         std::function<void(const std::string& consist, const simulation::TrackLocation& front, const PlaceOptions& options)> place_consist;
         std::function<void(std::uint64_t train)> remove_train; // the train as drawn here
@@ -371,6 +372,7 @@ private:
         bool active = false;
         std::string consist; // what TrainView::spawn takes
         TrainView::ConsistLayout layout;
+        simulation::OwnCargoChoice own_cargo; // its loaded cars', out of layout.own_cargoes
         simulation::TrackLocation head; // the front of car 0, facing the way the train runs
         int grabbed = -1;               // the car being dragged
         // From the last layout: each car's front and rear where it fits.

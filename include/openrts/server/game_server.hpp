@@ -652,6 +652,12 @@ public:
     // The loads the server keeps for each car of a train, front to rear, a
     // cargo a load (the last its driver's openRTS told); empty: none known.
     [[nodiscard]] std::vector<std::vector<IndustryStats::Load>> car_loads(std::uint32_t train) const;
+    // Says which cargo the loaded files' own is (docs/cargo.md, "The loaded
+    // file's own cargo") on these cars of a train, by their lasting numbers:
+    // a kind by its id or its name, any case, or "not named" again. The cars
+    // it was said of (those with some of it left that take such a kind);
+    // empty: none, no such kind, a route without industries.
+    std::vector<std::uint64_t> name_own_cargo(std::uint32_t train, const std::vector<std::uint64_t>& cars, std::string_view cargo);
     // A cargo of the statistics as the players see it: a kind's name
     // (openRTS's own in Russian), a cargo object's id as it is.
     [[nodiscard]] std::string cargo_name(const std::string& cargo) const;

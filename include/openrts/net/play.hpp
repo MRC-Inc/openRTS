@@ -219,6 +219,12 @@ struct OpenrtsCarAction {
 // object id, i32 area, f32 volume m³, f32 mass kg, i32 count, f32 x 3 its
 // place, f32 x 3 its size (simulation::CarLoad). All the car's loads: they
 // replace what it had.
+// Then, since 2026-12-27, for a car whose loaded file has a cargo of its own
+// (docs/cargo.md, "The loaded file's own cargo"): u8 'f', u8 version 1, u16
+// its kind (0 not said), f32 volume m³, f32 mass kg left of it, f32 its whole
+// mass kg as the sender's file has it. A program from before reads the loads
+// and stops: the car is loaded for it as its file says, whatever is left. No
+// such tail: the sender does not know of it, the file's own cargo is whole.
 struct OpenrtsCarCargo {
     std::uint32_t train{}, car{};
     struct Load {
@@ -230,10 +236,19 @@ struct OpenrtsCarCargo {
         std::array<float, 3> position{}, extent{};
     };
     std::vector<Load> loads;
+    struct Own {
+        std::uint16_t cargo{};
+        float volume{}, mass{}, whole{};
+    };
+    std::optional<Own> own;
 };
 [[nodiscard]] Bytes encode_openrts_car_cargo(const OpenrtsCarCargo& cargo);
 // nullopt: not openRTS's (RTS's own body) or broken.
 [[nodiscard]] std::optional<OpenrtsCarCargo> decode_openrts_car_cargo(ByteView body);
+// A body of a program that knows nothing of the file's own cargo (no tail),
+// with what the server kept of it for the car (`kept`, a body of its); as it
+// is when it has its own word, or there is none to keep.
+[[nodiscard]] Bytes with_own_cargo(ByteView body, ByteView kept);
 [[nodiscard]] std::optional<TrainStatePart> decode_train_state(ByteView body);
 // 0x4617 car_light, as rts1.exe sends it: the receiver takes the radius,
 // colour and position too (0x4C3DE0).

@@ -35,8 +35,9 @@ class TrainSheets {
 public:
     struct Load {
         std::string cargo; // the kind's id
-        std::string name;
+        std::string name; // empty: nobody said which cargo it is
         double mass_kg = 0.0;
+        bool own = false; // the loaded file's own cargo (IndustryStats::Load::own)
     };
     // A car as the game has it now.
     struct Car {

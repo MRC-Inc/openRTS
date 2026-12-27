@@ -1150,7 +1150,10 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         for (std::size_t i = 0; i < numbers.size(); ++i) {
             TrainSheets::Car car{.id = numbers[i], .definition = definitions[i], .file = names[i]};
             if (i < loads.size())
-                for (const auto& load : loads[i]) car.loads.push_back({.cargo = load.cargo, .name = game.cargo_name(load.cargo), .mass_kg = load.mass_kg});
+                for (const auto& load : loads[i]) {
+                    const bool unnamed = load.cargo == IndustryStats::unnamed_cargo;
+                    car.loads.push_back({.cargo = load.cargo, .name = unnamed ? std::string() : game.cargo_name(load.cargo), .mass_kg = load.mass_kg, .own = load.own});
+                }
             if (game.has_industries())
                 for (const auto& going : game.cars_going(train, static_cast<std::uint32_t>(i))) {
                     if (going.action == industry::Action::none) continue;
@@ -1169,10 +1172,24 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
     void papers(const sim::Room::PapersAsked& asked) {
         using What = sg::PapersAsk::What;
         const auto& ask = asked.ask;
-        const auto cars = cars_of(static_cast<std::uint32_t>(ask.train));
+        auto cars = cars_of(static_cast<std::uint32_t>(ask.train));
         std::string error;
         if (ask.writes()) {
-            error = sheets.write(ask, cars, session_s());
+            // A cargo the game knows, of loaded cars nobody or somebody has
+            // named it on: theirs from now on, not words over it (cargo.md,
+            // "The loaded file's own cargo").
+            auto words = ask;
+            if (ask.what == What::write_cars && ask.field == sg::CarField::cargo) {
+                if (const auto named = game.name_own_cargo(static_cast<std::uint32_t>(ask.train), ask.ids, ask.text); !named.empty()) {
+                    auto off = ask;
+                    off.ids = named;
+                    off.text.clear();
+                    error = sheets.write(off, cars, session_s());
+                    std::erase_if(words.ids, [&](const std::uint64_t id) { return std::find(named.begin(), named.end(), id) != named.end(); });
+                    cars = cars_of(static_cast<std::uint32_t>(ask.train));
+                }
+            }
+            if (!words.ids.empty() || ask.ids.empty()) error = sheets.write(words, cars, session_s());
             const auto train = static_cast<unsigned long long>(ask.train);
             if (!error.empty()) game.log_line(trf("signalling: %s: not written for train %llu (%s)", asked.name.c_str(), train, error.c_str()));
             else if (ask.what == What::write_ends)

@@ -54,6 +54,9 @@ public:
     [[nodiscard]] std::optional<core::VirtualPath> shape(const formats::CargoObject& object) const;
     // The name shown (Russian first: tr() for RTS's, RussianName for own).
     [[nodiscard]] std::string name(const formats::CargoKind& kind) const;
+    // A load's: its object's or its kind's; "cargo not named" for a loaded
+    // file's own cargo nobody has named; "" neither known.
+    [[nodiscard]] std::string name(const simulation::CarLoad& load) const;
 
 private:
     std::shared_ptr<const core::Vfs> vfs_;

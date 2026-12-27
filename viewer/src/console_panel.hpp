@@ -11,6 +11,7 @@
 #include <openrts/net/placement.hpp>
 #include <openrts/net/play.hpp>
 #include <openrts/ui/weather_controls.hpp>
+#include <openrts/simulation/cargo.hpp>
 
 namespace openrts::viewer {
 
@@ -21,6 +22,9 @@ namespace openrts::viewer {
 void new_train_kind_and_state(int& kind, int& state);
 // Its chocks: 0 none, 1 under its head, 2 its tail, 3 both (RTS's PlaceDrag).
 void new_train_chocks(int& chocks);
+// The cargo of a new train's loaded cars, out of `cargoes` (a kind's code and
+// name; none: no such cars, nothing drawn), and on how many of them.
+void new_train_cargo(simulation::OwnCargoChoice& choice, const std::vector<std::pair<std::uint16_t, std::string>>& cargoes);
 // Chocks under a place's head (1) and tail (2), beside the consist's own.
 void put_chocks(net::ConsolePlace& place, std::uint8_t chocks);
 [[nodiscard]] int new_train_kind(int choice);
@@ -141,6 +145,10 @@ private:
     int new_kind_ = 0;
     int new_state_ = 0;
     int new_chocks_ = 0;
+    // The cargoes its loaded cars may have (the consist they were found for), the one chosen.
+    std::string own_cargo_of_;
+    std::vector<std::pair<std::uint16_t, std::string>> own_cargoes_;
+    simulation::OwnCargoChoice own_cargo_;
     // Placements: a name; the trains of the one shown (the server's or one
     // kept here) with the ones picked to put; what the next file from the
     // server is for.

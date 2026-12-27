@@ -667,6 +667,7 @@ void TrackControl::finish_placement(TrainView& trains) {
                 .kind = static_cast<std::uint16_t>(new_train_kind(net_kind_)),
                 .state = static_cast<std::uint8_t>(net_state_),
                 .chocks = static_cast<std::uint8_t>(std::clamp(net_chocks_, 0, 3)),
+                .own_cargo = placement_.own_cargo,
             };
             network_actions_.place_consist(placement_.consist, placement_.head, options);
             net_number_[0] = 0;
@@ -682,7 +683,7 @@ void TrackControl::finish_placement(TrainView& trains) {
                                : std::nullopt;
     const int state = spawn_state_ == 2 ? 0 : spawn_state_ == 1 ? 1 : -1;
     const auto error = trains.spawn(placement_.consist, placement_.head, spawn_ai_ ? TrainView::Role::ai : TrainView::Role::standing, category,
-                                    state, static_cast<std::uint8_t>(std::clamp(spawn_chocks_, 0, 3)));
+                                    state, static_cast<std::uint8_t>(std::clamp(spawn_chocks_, 0, 3)), placement_.own_cargo);
     if (!error.empty()) {
         message_ = error;
         return;
@@ -779,6 +780,16 @@ void TrackControl::draw(TrainView& trains, simulation::SignalSystem* signals) {
     if (!centred_ && editor_tab_) {
         centred_ = true;
         map_.centre(map_x(eye_.x), map_z(eye_.z));
+    }
+    // OPENRTS_TEST_PLACE (automated captures; simulation::TestPlace): a
+    // consist being placed there, put with "put".
+    if (static bool asked = false; const char* text = std::exchange(asked, true) ? nullptr : std::getenv("OPENRTS_TEST_PLACE")) {
+        if (const auto test = simulation::read_test_place(text)) {
+            start_placement(trains, test->consist, {.node = test->node, .offset = test->offset});
+            if (!placement_.cars.empty()) map_.centre_on(placement_.cars.front().first, 1.0);
+            placement_.own_cargo = test->cargo;
+            if (test->put) finish_placement(trains);
+        }
     }
     focused_ = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     poll_routing();
@@ -2305,6 +2316,7 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
         }
         if (network_actions_.place_consist) net_spawn_options();
         else spawn_options();
+        new_train_cargo(placement_.own_cargo, placement_.layout.own_cargoes);
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled(tr("Drag a car along the track; click another\ntrack to move it there. Arrows nudge it\n(1 m, Shift 10 m); > is the way it faces."));
         ImGui::PopTextWrapPos();

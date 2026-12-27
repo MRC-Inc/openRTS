@@ -1084,7 +1084,14 @@ public:
         std::vector<double> fronts;  // metres from the front of car 0
         std::vector<bool> engines;
         double length{};             // the whole train, as Train::length()
+        // The cargoes the loaded files' own may be on any of its cars
+        // (docs/cargo.md): the kind's code, its name; a consist's only.
+        std::vector<std::pair<std::uint16_t, std::string>> own_cargoes;
     };
+    // Says which cargo (a kind's code, 0 nothing said) the loaded files' own
+    // is, in a place to be sent to a server: on each car that takes such a
+    // kind, the loads the consist gives it kept.
+    void name_own_cargo(net::ConsolePlace& place, const simulation::OwnCargoChoice& choice) const;
     [[nodiscard]] std::string consist_layout(std::string_view consist, ConsistLayout& layout) const;
     // A placement's train laid out so (a train lifted off the track, put
     // again from Track control: 2026-12-12).
@@ -1258,7 +1265,8 @@ public:
     // none: the Train window's).
     [[nodiscard]] std::string spawn(std::string_view consist, const simulation::TrackLocation& where, Role role,
                                     std::optional<simulation::TrainCategory> category = std::nullopt,
-                                    std::optional<int> start_state = std::nullopt, std::uint8_t chocks = 0);
+                                    std::optional<int> start_state = std::nullopt, std::uint8_t chocks = 0,
+                                    const simulation::OwnCargoChoice& own_cargo = {});
     // The consist editor's "Show on the track" (docs/consist-editor.md): a
     // consist put down as spawn() does, to stand asleep and cold: it never
     // becomes the player's and no DLL of its cars is run. `id`: the train

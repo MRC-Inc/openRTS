@@ -106,6 +106,18 @@ void test_cars() {
     check(c.cars[3].tare_kg == 24000 && c.cars[3].load_kg == 68000 && c.cars[3].cargo.empty() && !c.cars[3].dangerous, "a loaded one of a pair: how much, not what");
     check(c.cars[4].tare_kg == -1 && c.cars[4].load_kg == -1, "a car of no pair with no load told: neither is known");
 
+    // The loaded one's own cargo as the game tells it: the file's, once.
+    cars[3].loads = {{"unnamed", "", 68000.0, true}};
+    c = sheets.cars(7, cars);
+    check(c.cars[3].tare_kg == 24000 && c.cars[3].load_kg == 68000 && c.cars[3].cargo.empty(), "whole and not named: as its file says");
+    cars[3].loads = {{"coal", "Уголь", 30000.0, true}};
+    c = sheets.cars(7, cars);
+    check(c.cars[3].load_kg == 30000 && c.cars[3].cargo == "Уголь", "a part of it out, named");
+    cars[3].loads = {{"unnamed", "", 0.0, true}, {"gravel", "Щебень", 20000.0}};
+    c = sheets.cars(7, cars);
+    check(c.cars[3].tare_kg == 24000 && c.cars[3].load_kg == 20000 && c.cars[3].cargo == "Щебень", "out, another cargo in");
+    cars[3].loads.clear();
+
     using What = sg::PapersAsk::What;
     check(sheets.write({.train = 7, .what = What::write_cars, .ids = {3, 4}, .field = sg::CarField::destination, .text = "Липовая"}, cars, 1.0).empty(), "a destination is written");
     check(sheets.write({.train = 7, .what = What::write_cars, .ids = {4}, .field = sg::CarField::cargo, .text = "Щебень"}, cars, 1.0).empty(), "and a cargo");

@@ -712,7 +712,7 @@ public:
                                 net->send_command("signal " + std::to_string(item) + " " +
                                                   (aspect ? std::to_string(static_cast<int>(*aspect)) : std::string("auto")));
                             },
-                            .place_consist = [net = net_.get(), vfs = content_.vfs()](const std::string& consist,
+                            .place_consist = [net = net_.get(), trains = train_.get(), vfs = content_.vfs()](const std::string& consist,
                                                                                     const simulation::TrackLocation& front,
                                                                                     const TrackControl::NetworkActions::PlaceOptions& options) {
                                 // By its cars, not its name: the consist is the
@@ -727,6 +727,7 @@ public:
                                     place->kind = options.kind;
                                     place->state = options.state;
                                     put_chocks(*place, options.chocks);
+                                    trains->name_own_cargo(*place, options.own_cargo);
                                     net->send_place(*place);
                                 } else {
                                     net->note(consist + ": " + error);

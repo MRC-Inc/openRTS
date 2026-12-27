@@ -70,6 +70,7 @@ constexpr TextPair texts[] = {
     {"Volume", "Объём"},
     {"Count", "Количество"},
     {"Size of one", "Размер одного"},
+    {"The loaded file's own cargo, all of it", "Свой груз гружёного файла, весь"},
     {"Loads", "Грузы"},
     {"Loadable", "Можно грузить"},
     {"Filled", "Заполнен"},

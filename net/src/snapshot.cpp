@@ -1349,6 +1349,14 @@ Bytes encode_openrts_car_cargo(const OpenrtsCarCargo& cargo) {
         for (const float v : load.position) w.f32(v);
         for (const float v : load.extent) w.f32(v);
     }
+    if (cargo.own) {
+        w.u8('f');
+        w.u8(1);
+        w.u16(cargo.own->cargo);
+        w.f32(cargo.own->volume);
+        w.f32(cargo.own->mass);
+        w.f32(cargo.own->whole);
+    }
     return w.take();
 }
 
@@ -1373,7 +1381,30 @@ std::optional<OpenrtsCarCargo> decode_openrts_car_cargo(const ByteView body) {
         cargo.loads.push_back(std::move(load));
     }
     if (!r.ok()) return std::nullopt;
+    if (r.remaining() >= 16 && r.u8() == 'f' && r.u8() == 1) {
+        OpenrtsCarCargo::Own own;
+        own.cargo = r.u16();
+        own.volume = r.f32();
+        own.mass = r.f32();
+        own.whole = r.f32();
+        // No numbers in it: as if not said.
+        if (r.ok() && std::isfinite(own.volume) && std::isfinite(own.mass) && std::isfinite(own.whole) && own.whole > 0.0f) {
+            own.volume = (std::max)(own.volume, 0.0f);
+            own.mass = std::clamp(own.mass, 0.0f, own.whole);
+            cargo.own = own;
+        }
+    }
     return cargo;
+}
+
+Bytes with_own_cargo(const ByteView body, const ByteView kept) {
+    Bytes out(body.begin(), body.end());
+    auto now = decode_openrts_car_cargo(body);
+    if (!now || now->own) return out;
+    const auto before = decode_openrts_car_cargo(kept);
+    if (!before || !before->own) return out;
+    now->own = before->own;
+    return encode_openrts_car_cargo(*now);
 }
 
 Bytes encode_openrts_cab_doors(const OpenrtsCabDoors& doors) {

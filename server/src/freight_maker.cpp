@@ -252,7 +252,8 @@ FreightAnswer make_freight(const FreightStock& stock, const industry::RouteIndus
         return best;
     };
     const auto empty_car = [&](const Vehicle& v) {
-        return simulation::CarCargo(industries.descriptions.find(v.name + ".wag"), {v.width, v.height, v.length}, v.pair_load);
+        return simulation::CarCargo(simulation::CarCargo::wagon_type(industries.descriptions, v.name + ".wag", v.own_load), {v.width, v.height, v.length},
+                                    v.pair_load, v.own_load);
     };
     std::map<std::uint32_t, std::optional<industry::Suitable>> empties; // by vehicle
     const auto empty_target = [&](const std::uint32_t index) -> const std::optional<industry::Suitable>& {
@@ -304,7 +305,7 @@ FreightAnswer make_freight(const FreightStock& stock, const industry::RouteIndus
             for (const auto& f : file.entries[i].freight) (void)cargo.take_consist_load(f, industries.kinds, industries.objects);
             const auto to = cargo.empty() ? empty_target(rake->cars[i]) : target(cargo);
             if (!to) continue;
-            const double load = cargo.load_mass() / 1000.0;
+            const double load = cargo.mass_over_file() / 1000.0;
             const double limit = cargo.mass_limit() > 0.0f ? cargo.mass_limit() / 1000.0 : v.mass * load_per_tare;
             cars.push_back({.entry = &file.entries[i],
                             .to = *to,

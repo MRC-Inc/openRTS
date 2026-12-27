@@ -8003,6 +8003,8 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
                       << " primitives (" << model_stats.plain_primitives << " plain)" << std::endl;
             if (const auto world = scene.world_report(); !world.empty()) std::cout << "world: " << world << std::endl;
             if (options.capture_menu) std::cout << "car menu: " << scene.car_menu_report() << std::endl;
+            // OPENRTS_TEST_SAVE=<file>: the game saved there with the picture.
+            if (const char* save = std::getenv("OPENRTS_TEST_SAVE")) std::cout << "test save: " << scene.save_game_file(core::utf8_path(save)) << std::endl;
             if (options.capture_inspect) std::cout << "inspector: " << scene.inspector_report() << std::endl;
             if (options.capture_tape) std::cout << "tape window: " << scene.tape_report() << std::endl;
             if (options.capture_air_inspector) std::cout << "air inspector: " << scene.air_inspector_report() << std::endl;

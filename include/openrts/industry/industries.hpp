@@ -103,6 +103,9 @@ struct CarSpec {
         std::uint16_t kind{};  // bulk
         std::string object;    // or a cargo object's id, lower case
         std::uint32_t loading{};
+        // The loaded file's own cargo nobody has named: any place that
+        // unloads such a car takes it.
+        bool unnamed = false;
     };
     std::vector<Load> loads;
 };

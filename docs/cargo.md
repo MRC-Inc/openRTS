@@ -219,6 +219,74 @@ Wagon (
 The rules are `simulation::CarCargo::take_consist_load`'s
 (`tests/consist_cargo_test.cpp`).
 
+## The loaded file's own cargo
+
+**RTS has nothing of this** (openRTS, 2026-12-27). The installation's
+consists are made of loaded files, `…f.wag`, the pair of the empty `…e.wag`
+("A car's weight limit"): their cargo is in the mass and the shape alone, and
+no WagonType matches such a file (RTSCargo.dat names the empty ones). RTS and
+openRTS 0.80.0 and older cannot unload it: the car is loaded for ever. Now
+such a car has **a cargo of its own, the difference of the two files'
+masses**, and the pickups work it:
+
+- **Whose:** only of a car that has a pair which is the car full (the weight
+  limit's rule: half to five times the empty one's mass). No pair, one no
+  lighter, little cargo in it: as before. The car's WagonType is its empty
+  file's; when that has none either, no pickup works the car.
+- **Untouched, nothing changes:** the car's mass is its file's to the
+  kilogram, and with it the brakes, the load-sensing valve and how the train
+  runs.
+- **Unloading:** a trestle (13) empties it, a liquid rack drains it
+  (Ctrl+Num3), a crane takes it off whole. The car's mass goes down with the
+  cargo. Partly unloaded, it weighs what is left and looks loaded.
+- **Emptied, it becomes its empty file:** the mass, the resistance, the brake
+  shoes' force, the force that throws it off the rails and the shape are the
+  `…e.wag`'s. The length, the couplers and the rest stay, so the cars in the
+  train do not move; the shape changes only where the two are one car by size
+  (the length within 10 cm, the wheel within 3 cm, as many wheels), else the
+  loaded one stays.
+- **Then it is loaded as an empty one:** any cargo that suits, up to the
+  pair's load (or `MaximumWeight`). While some of its own cargo is in it, up to
+  what the file carries, whatever its WagonType bears: a loaded file is full. A
+  crane puts nothing on top.
+- **Which cargo it is** the file does not say: "cargo not named". Any
+  unloading pickup that works such a car takes it: a trestle from a car for
+  bulk, a liquid rack from a tank car, a crane from its cars. The car goes to
+  be unloaded, at the nearest that suits.
+- **To name it** choose it as the consist is put: the list "cars'
+  cargo" on the server window's map, on the game's map and in the
+  console's "New train". One cargo for all the loaded cars of the train it
+  suits, "not named" by default; or "a mix", each loaded car one of the kinds
+  it takes. The field "cars" beside it: empty or 0 all of them, N the first N
+  from the head that take the cargo, the rest not named. A named one is as any
+  cargo of that kind: its name in "Cargo information", the loading window, the
+  train sheet and the cargo statistics, its own places to be unloaded. Group
+  by group: the train sheet, its cars chosen and the cargo's name written.
+- **A mix is picked once,** where the consist is put, by the train's number
+  and the car's place in it (`simulation::name_own_cargoes`): the same train
+  gets the same cargoes. The server and the players get each car's kind as if
+  it had been chosen by hand, so nothing is new in the network.
+- **A consist's `FreightAnim` cargo** on such a car adds to its own, as it
+  always weighed (the file's mass and the block's).
+
+**Kept** with the car's loads: in a saved game as the line `own=`, in a
+placement and in `0x461C` as a tail after the loads (`net.md`). An untouched
+car writes nothing: the file itself says it is loaded. openRTS 0.80.0 and
+older skips the tail and the line: the car is loaded for it as its file says,
+as before, its mass not doubled; to what it sends of a car's loads the server
+adds what it knows of the car's own. Old saves and placements read as they
+were: the car is loaded. In one train with such a player an unloaded car
+weighs for him as a loaded one; the train's physics are the engineer's
+computer's (or the server's).
+
+The server runs its own trains with that mass (until 2026-12-27 a pickup's
+cargo did not weigh in a train the server itself ran).
+
+openRTS: `WagonDefinition::own_load`, `empty_pair`, `formats::pair_forces`,
+`empty_pair_fits`, `simulation::CarLoad::whole`, `CarCargo::own_left`,
+`mass_over_file`, `kept`; `tests/loaded_pair_test.cpp` (with an
+installation's path it lists all such cars), `server_test.cpp`.
+
 ## Destinations
 
 A freight car has a destination: where it goes to be loaded or unloaded
@@ -386,7 +454,8 @@ to its places on the track.
 
 ## Kept
 
-A saved game keeps each car's loads (`cargo=` lines of its train) and the
+A saved game keeps each car's loads (`cargo=` lines of its train, a loaded
+file's own cargo as `own=`) and the
 diesels' fuel; a placement keeps the loads (`placements.md`, "The file"),
 the single player's since 2026-12-25 as the server's. In a network game each car's loads go to the others as
 `0x461C` (`net.md`, "Cargo"). A pickup switched on loads only the

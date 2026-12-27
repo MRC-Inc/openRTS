@@ -660,6 +660,16 @@ player's not yet on the screen) gets the bodies kept with its record. A
 train the server makes from a consist whose cars come loaded (`cargo.md`,
 "Loaded from the start") has such bodies in its record from the first.
 
+Since 2026-12-27 a car whose loaded file has a cargo of its own (`cargo.md`,
+"The loaded file's own cargo") has a tail after the loads: `u8 'f'`, `u8` 1,
+`u16` its kind (0 not named), `f32` its volume m³, `f32` the mass left, kg,
+`f32` its whole mass, kg, as the sender's file has it (another file's reader
+takes the share). No tail: the cargo is whole, as the file has it. A program
+from before reads the loads and stops: the car is loaded for it as its file
+says. To its own bodies, without the tail, the server adds the one it keeps
+for the car (`net::with_own_cargo`), so another's word of the loads does not
+put the cargo back.
+
 ## Car menu items (openRTS's own `0x45FE`)
 
 A car menu item done on any train (a chock, the handbrake, a valve, a
