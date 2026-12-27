@@ -2248,8 +2248,26 @@ void three_yellows_shown(const sg::RouteLine& line) {
     }
 }
 
+// A station's own signals the route's files leave on automatic block (UnitFlags 4) are its route and
+// exit signals, not a stretch's: Околицы's on its main tracks, with the routes from them and no route
+// that runs past them (testers 2026-12-27: none on 2А, 2БВ on the console). The repeaters stay out.
+void automatic_station_signals(const sg::Infrastructure& in) {
+    const auto kind = [&](const char* name) {
+        const auto s = in.signal(std::string("Околицы:") + name);
+        return s == sg::SignalId::none ? std::optional<sg::SignalKind>{} : std::optional(in.at(s).kind);
+    };
+    for (const char* name : {"НМ1", "НМ1Б", "НМ1В", "ЧМ2А", "ЧМ2Б", "ЧМ2В"})
+        check(kind(name) == sg::SignalKind::route, std::string("Околицы: ") + name + " is a route signal");
+    check(kind("Н1А") == sg::SignalKind::exit, "Околицы: Н1А is an exit signal");
+    check(!kind("ПНМ30") && !kind("ПНМ32"), "Околицы: the repeaters end no route");
+    for (const char* key : {"Ч-2АП", "ЧМ2А-2БВП(2)", "ЧМ2Б-2БВП", "ЧМ2В-IIП", "Н-IП", "НМ1-1БВП", "НМ1Б-1АП", "Н1А-Немцово"})
+        check(has_route(in, std::string("Околицы:") + key), std::string("Околицы: ") + key + " is a route");
+    for (const char* key : {"Ч-IIП", "Н-2БВП", "НМ2-Немцово"})
+        check(!has_route(in, std::string("Околицы:") + key), std::string("Околицы: ") + key + " would run past a signal of the station");
+}
+
 // The receptions with three yellows on the installed routes: Krasnodar-1's onto the parts Б by its ЧМI and ЧМII,
-// Павловск-I's onto its parts by НМ2Г and ЧМ1А. None where the database marks none (Новокузнецк-Пассажирский's
+// Павловск-I's onto its parts by НМ1Г, НМ2Г, ЧМ1А and ЧМ2А. None where the database marks none (Новокузнецк-Пассажирский's
 // divided tracks 6 and 9, Krasnodar-1's parts А from НМI and НМII) or where a mark has no such route.
 void three_yellows_on_route(const std::string& route, const sg::Infrastructure& in) {
     std::set<std::string> found, wanted;
@@ -2261,8 +2279,10 @@ void three_yellows_on_route(const std::string& route, const sg::Infrastructure& 
         for (const char* from : {"ЧМI", "ЧМII"})
             for (const char* part : {"1БП", "2БП", "3БП", "4БП", "5БП", "6БП"}) wanted.insert(std::string("Краснодар-1:") + from + " → " + part);
     } else if (route == "Pavlovsk_RTS") {
-        for (const char* part : {"7БП", "8БП", "9БП", "10БП"}) wanted.insert(std::string("Павловск-I:НМ2Г → ") + part);
-        for (const char* part : {"7АП", "8АП", "9АП", "10АП"}) wanted.insert(std::string("Павловск-I:ЧМ1А → ") + part);
+        for (const char* from : {"НМ1Г", "НМ2Г"})
+            for (const char* part : {"7БП", "8БП", "9БП", "10БП"}) wanted.insert(std::string("Павловск-I:") + from + " → " + part);
+        for (const char* from : {"ЧМ1А", "ЧМ2А"})
+            for (const char* part : {"7АП", "8АП", "9АП", "10АП"}) wanted.insert(std::string("Павловск-I:") + from + " → " + part);
     } else if (route != "Novokuznetsk" && route != "Uspensk_RTS") {
         return;
     }
@@ -2585,6 +2605,7 @@ void no_stretch_to_itself(const std::filesystem::path& root) {
         check(twice == 0, name + ": each station's section names and every key once (" + std::to_string(twice) + " twice)");
         parks_by_name(name, *loaded.line);
         three_yellows_on_route(name, *loaded.line->infra);
+        if (std::string(name) == "Pavlovsk_RTS") automatic_station_signals(*loaded.line->infra);
         variant_buttons(*loaded.line->infra, name);
     }
     std::printf("  stretches checked on %zu of %zu installed routes\n", built, routes.size());

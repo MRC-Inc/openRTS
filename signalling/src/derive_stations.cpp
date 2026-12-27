@@ -222,7 +222,14 @@ SignalFunction classify(const std::string& raw, const std::uint32_t flags, const
         wrong_track = (first == "Н" || first == "Ч") && (second == "Д" || second == "д" || (second == "Н" && lead + 2 < l.size() && l[lead + 2] == "Д"));
         return SignalFunction::entry;
     }
-    if (flags == 4) return SignalFunction::block;
+    // 4 is only the mode a signal starts in, automatic block. A stretch's signals have it, and so do
+    // the station signals on the main tracks where the route's author left trains to run through
+    // (Pavlovsk's Околицы: ЧМ2А, ЧМ2Б, ЧМ2В, НМ1; testers 2026-12-27). By the name and a red lens
+    // those are the station's own; without the lens a repeater, by any other name the stretch's.
+    if (flags == 4) {
+        const bool own = (first == "Н" || first == "Ч") && (second == "М" || roman_or_digit(second));
+        if (!own || lenses.find("К") == std::string::npos) return SignalFunction::block;
+    }
     if (l.empty()) return train_lenses ? SignalFunction::exit : lenses.empty() ? SignalFunction::other : SignalFunction::shunt;
     if (l[0] == "М") return SignalFunction::shunt;
     if ((first == "Н" || first == "Ч") && second == "М") return SignalFunction::route;
