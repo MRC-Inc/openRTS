@@ -43,6 +43,7 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
     route_made_ = setup.route ? setup.route->made : 0;
     script_path_ = setup.script;
     folder_ = setup.script.parent();
+    route_folder_ = setup.route_folder;
     announcer_.clear();
     said_.clear();
     const bool powered = device_.powered();
@@ -70,9 +71,11 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
     const auto lines = simulation::savpe_voice_lines(script);
     announcement_codes_ = simulation::savpe_announcement_codes(script);
     auto stops = simulation::savpe_stops(network, *route_);
-    // The installed САВПЭ's voices, the route's own over them; the files
-    // become the VFS's paths.
-    const auto voicing = silent() ? simulation::SavpeVoicing{} : simulation::savpe_voice_stops(stops, lines, folder_, vfs, setup.route_folder);
+    // The installed САВПЭ's voices, the route's own over them, the one the
+    // timetable chose over these (testers 2026-12-27); the files become the
+    // VFS's paths.
+    const std::string voice = setup.timetable ? setup.timetable->voice : std::string();
+    const auto voicing = silent() ? simulation::SavpeVoicing{} : simulation::savpe_voice_stops(stops, lines, folder_, vfs, setup.route_folder, voice);
     const int line = voicing.line;
     auto phrases = voicing.phrases;
     // Each stop's far end in metres along the whole route.
@@ -93,7 +96,7 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
     // most lines have whole recordings by train number alone, played by its
     // timetable): where they fit the timetable (the path's stops without
     // one) they voice it, each played as it is; else the route's voices, and
-    // why told.
+    // why told. A voice chosen for the train is said instead of them.
     const std::uint32_t train_number = timetable ? timetable->number : setup.number;
     const auto names_of = [](const std::vector<std::string>& names) {
         std::string out;
@@ -103,7 +106,7 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
     std::string why_not;       // the first recordings of the number not used: why
     std::string recording_log; // the recordings taken
     bool of_parts = false;     // the number's announcements made of parts (the Moscow line's)
-    if (train_number != 0) {
+    if (train_number != 0 && voicing.voice_stops == 0) {
         std::vector<std::uint8_t> stopping(stops.size(), 1);
         if (timetable)
             for (std::size_t i = 0; i < stops.size(); ++i)
@@ -303,6 +306,10 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
                             ui::trf("Nothing can voice train %u: the installed САВПЭ has no recordings of it for this way, and its stops "
                                     "have no voices (neither the installed line's nor own ones). It says nothing.",
                                     train_number);
+        else if (voicing.voice_found)
+            train_voices_ = ui::trf("Voice of train %u: «%s», %zu stops of %zu; what it lacks is said by the main one.", train_number, voice.c_str(),
+                                    static_cast<std::size_t>(std::count_if(stops.begin(), stops.end(), [](const auto& s) { return s.chosen; })),
+                                    stops.size());
         else if (!why_not.empty())
             train_voices_ = why_not + " " + ui::tr("The route's voices are used instead.");
         else if (of_parts)
@@ -312,6 +319,11 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
         else
             train_voices_ = ui::trf("Voices of train %u: the route's (the installed САВПЭ has no recordings of this train).", train_number);
     }
+    // The timetable's voice is not here (another computer's folder, one
+    // renamed): the main one says it all.
+    if (!voice.empty() && !voicing.voice_found && !silent())
+        train_voices_ = ui::trf("There is no voice «%s» for this route here: the main one is used.", voice.c_str()) +
+                        (train_voices_.empty() ? "" : " " + train_voices_);
     if (!train_voices_.empty()) {
         voices_text_ += "\n" + train_voices_;
         log += "\n" + std::string(ui::tr("САВПЭ: ")) + train_voices_;
@@ -332,11 +344,31 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
     device_ = simulation::SavpeDevice(std::move(stops), std::move(along), phrases);
     device_.set_left_out(std::move(left_out));
     device_.set_express(express);
+    // "Двери закрываются" before the next stop: how many of the leavings
+    // can (the last stop's are never turned, a whole recording is as it is).
+    if (timetable && timetable->doors_first && !silent()) {
+        device_.set_doors_first(true);
+        std::size_t turned = 0, said = 0;
+        for (std::size_t i = 1; i + 1 < device_.stops().size(); ++i) {
+            turned += device_.doors_can_lead(i) ? 1 : 0;
+            said += device_.departure_files(i).empty() ? 0 : 1;
+        }
+        log += "\n" + ui::trf("САВПЭ: train %u: «двери закрываются» before the next stop: %zu of %zu leavings", timetable->number, turned, said);
+    }
     device_.set_keyed(keyed_);
     device_.set_power(powered);
     // The timetable's departures: "следующая" 15 s before each (none: 15 s
     // after the stop).
     device_.set_departures(departure_);
+}
+
+std::vector<simulation::SavpeVoiceChoice> SavpeVoice::voice_choices(const core::Vfs& vfs) const {
+    const auto script = !silent() && assets::exists(vfs, script_path_) ? formats::load_sound_script(vfs, script_path_) : formats::SoundScript{};
+    auto out = simulation::savpe_voice_choices(all_stops_, simulation::savpe_voice_lines(script), folder_, vfs, route_folder_);
+    // An informer's script is known with its timetable only: nothing told of its phrases.
+    if (silent())
+        for (auto& choice : out) std::fill(choice.fixed.begin(), choice.fixed.end(), std::uint8_t{0});
+    return out;
 }
 
 std::vector<int> SavpeVoice::carry_on(SavpeVoice&& before) {

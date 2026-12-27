@@ -116,6 +116,12 @@ struct SavpeTimetable {
     // skips them).
     SavpeTrainKind kind = SavpeTrainKind::multiple_unit;
     std::optional<SavpeHauled> hauled;
+    // How it is announced (testers 2026-12-27), each train its own way: the
+    // route's other voice (savpe_other_voices; empty: the main one), "двери
+    // закрываются" before the next stop's name. Saved as `voice` and `doors`
+    // lines, only when they are not the usual (older openRTS skips them).
+    std::string voice;
+    bool doors_first = false;
 };
 // The stops between a timetable's first and its last ticked one: made
 // (ticked) and passed (not).

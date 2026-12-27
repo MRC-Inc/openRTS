@@ -4,6 +4,8 @@
 // its first version).
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -18,6 +20,7 @@
 #include <openrts/simulation/speed_limits.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/simulation/train_route.hpp>
+#include <openrts/ui/text.hpp>
 
 #include "savpe_voice.hpp"
 
@@ -185,6 +188,74 @@ int main() {
         // Along the whole line: nothing said.
         for (int i = 0; i < 280; ++i) voice.update(50.0 + 10.0 * i, -1.0f, 10.0f, 1.0f, nullptr, nullptr, vfs);
         check(voice.said().empty() && voice.place() && *voice.place() > 2800.0, "it follows the train and says nothing");
+    }
+    // The voice and the doors' order chosen for a train in its timetable
+    // (testers 2026-12-27): said along the line; a voice that is not on this
+    // computer, the main one, and it is told.
+    {
+        const auto language = ui::ui_language();
+        ui::set_ui_language(ui::UiLanguage::english);
+        namespace fs = std::filesystem;
+        const auto root = fs::temp_directory_path() / "openrts_savpe_route_test";
+        std::error_code error;
+        fs::remove_all(root, error);
+        const auto put = [&](const std::string& file) {
+            const auto path = root / fs::path(std::u8string(file.begin(), file.end()));
+            fs::create_directories(path.parent_path());
+            std::ofstream(path, std::ios::binary) << "x";
+        };
+        for (const char* file : {"Alpha.wav", "Bravo.wav", "Charlie.wav", "Delta.wav", "следующая.wav", "двери закрываются.wav", "конечная.wav", "анна/Bravo.wav",
+                                 "анна/двери закрываются.wav"})
+            put(std::string("SOUND/OPENRTS/SAVPE/none/") + file);
+        core::Vfs sounds;
+        sounds.mount_directory(root);
+        sounds.build_index();
+        const auto route = simulation::build_route(*network, to(2900.0));
+        const auto told = [&](const std::string& chosen, const bool doors_first, std::string& log) {
+            SavpeVoice voice;
+            auto setup = setup_of(&route);
+            voice.make(setup, *network, sounds, log);
+            auto timetable = simulation::savpe_new_timetable(voice.all_stops());
+            timetable.number = 6101;
+            timetable.path = "path";
+            timetable.start = 43200.0;
+            timetable.voice = chosen;
+            timetable.doors_first = doors_first;
+            simulation::savpe_make_times(timetable, voice.all_along(), {}, 300.0, 0.0f);
+            setup.timetable = &timetable;
+            setup.timetable_version = 1;
+            check(!voice.fits(setup), "a timetable made: taken anew");
+            log.clear();
+            voice.make(setup, *network, sounds, log);
+            std::string out;
+            for (std::size_t i = 1; i < voice.device().stops().size(); ++i) {
+                for (const auto& file : voice.device().departure_files(i)) {
+                    const auto folder = file.find("none/");
+                    out += (folder == std::string::npos ? file : file.substr(folder + 5)) + ' ';
+                }
+                out += "| ";
+            }
+            return out;
+        };
+        std::string log;
+        const std::string usual = "следующая.wav Bravo.wav двери закрываются.wav | следующая.wav Charlie.wav двери закрываются.wav | "
+                                  "следующая.wav Delta.wav конечная.wav двери закрываются.wav | ";
+        const std::string last = "следующая.wav Delta.wav конечная.wav ";
+        const auto main_voice = told("", false, log);
+        check(main_voice == usual && log.find("анна") == std::string::npos, "nothing chosen: as it was: " + main_voice);
+        const auto turned = told("", true, log);
+        check(turned == "двери закрываются.wav следующая.wav Bravo.wav | двери закрываются.wav следующая.wav Charlie.wav | " + last + "двери закрываются.wav | ",
+              "the doors first, not to the last stop: " + turned);
+        check(log.find("2 of 2") != std::string::npos, "the log tells how many: " + log);
+        const auto anna = told("Анна", true, log);
+        check(anna == "анна/двери закрываются.wav следующая.wav анна/Bravo.wav | анна/двери закрываются.wav следующая.wav Charlie.wav | " + last +
+                          "анна/двери закрываются.wav | ",
+              "another voice, the main one's for what it lacks: " + anna);
+        check(log.find("«Анна», 1 stops of 4") != std::string::npos, "the log tells the voice: " + log);
+        const auto missing = told("Борис", false, log);
+        check(missing == usual && log.find("no voice «Борис»") != std::string::npos, "a voice that is not here: the main one, told: " + missing + log);
+        fs::remove_all(root, error);
+        ui::set_ui_language(language);
     }
     // The leading end by the train's two ends, 200 m long, on a leg from node
     // 1's 50 m on (testers 2026-12-26: a train taken on another track of the

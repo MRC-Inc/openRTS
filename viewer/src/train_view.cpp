@@ -15987,6 +15987,7 @@ void TrainView::open_savpe_maker() {
     source.line = savpe_->line();
     source.odd_direction = savpe_->odd_direction();
     source.voices = savpe_->voices_text();
+    source.voice_choices = savpe_->voice_choices(*vfs_);
     source.file = savpe_timetables_file();
     savpe_maker_.open(std::move(source), savpe_timetable_ ? &*savpe_timetable_ : nullptr);
 }

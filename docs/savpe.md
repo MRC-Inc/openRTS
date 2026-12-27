@@ -465,6 +465,48 @@ stop without a voice, the way by km, the zone to the next stop;
 `USAVP_MODE` alone, an informer without a screen and the number it takes;
 `itp_checks`: its `Usavp.dll` kept for an ИТП or a route board).
 
+### Another voice, and the doors first
+
+(2026-12-27, testers.) A route may have several voices, and a train is
+given one in the timetable maker (stage 4).
+
+- **A voice** is a folder right inside the route's own-voice folders:
+  `SOUND/OPENRTS/SAVPE/<route>/<voice>/` or
+  `ROUTES/<route>/SOUND/SAVPE/<voice>/`, in the installation or a mod, by
+  whatever name (Cyrillic too): `SOUND/OPENRTS/SAVPE/Kuban_RTS/voice1/`.
+  The same name in several places is one voice, in any case of its
+  letters. Not inside `SOUND/OPENRTS/SAVPE/`: the folders there are the
+  routes'. A folder counts when a sound file right in it is named by a
+  word: a folder of texts, or of `1.wav`, `2.wav` alone, is not offered
+  (`savpe_other_voices`).
+- **Its files** are named as the main voice's. It lies over the main one
+  file by file (`savpe_apply_voice`): what it has is said by it, what it
+  lacks (a stop, "следующая", the welcome) by the main one, and what that
+  lacks by the installed САВПЭ. A stop it names is announced of parts where
+  there are "следующая" and "двери закрываются", not by the main voice's
+  `сл<stop>.wav`; a main file that names a stop more fully than the
+  voice's stays.
+- With such a voice the train's own recordings (below) are not played,
+  when it says at least one stop of the path.
+- **No such folder** (another computer, a folder renamed): the main voice,
+  and the log and the САВПЭ timetable window say so: `Голоса «voice1» для
+  этого маршрута здесь нет: играет основной.`
+
+"Двери закрываются" may come first: leaving a stop, "двери закрываются" +
+"следующая" + the next stop's name (`SavpeDevice::set_doors_first`). Only
+the ordinary departures: the welcome, the arrivals and everything of the
+last stop (leaving for it too: "следующая", its name, "конечная", "двери
+закрываются") stay as they are. With the three parts there, they are said
+instead of `сл<stop>.wav`; a stop that has a whole recording alone, own or
+installed, keeps its order (`doors_can_lead`). The log: `САВПЭ: поезд 6101:
+«двери закрываются» до следующей остановки — отправлений 13 из 14`.
+
+Announcements are played in the driver's own cab alone, so nothing of this
+goes over the network.
+
+`openrts-path-check ... --savpe --savpe-voice <folder> --savpe-doors-first`
+prints a path's announcements with them, and always the route's voices.
+
 ### An informer without a screen of its own
 
 (2026-12-26, testers.) The ЭП2Д has no САВПЭ screen with keys: the train's
@@ -507,7 +549,8 @@ one file each is "whole"; the Moscow line's trains made of parts
 (`sled.wav` + a name + …) are not, and keep stage 1's phrases.
 
 They voice a train when its number is the САВПЭ timetable's (stage 4), or
-the one entered on its keys (stage 3) where it has no timetable; every file
+the one entered on its keys (stage 3) where it has no timetable; no other
+voice is chosen for it (above); every file
 is in the installed content; and they fit its way (`savpe_fit_recording`):
 each recorded stop goes to the path's platform nearest its km (within 1 km,
 in order), the first after the timetable's first stop, the last at its last
@@ -643,7 +686,15 @@ can choose it again.
   platform, km, standing −/+, arrives, leaves; above them «Выбрать все»
   ticks every stop, «Убрать все» all but the first and the last, for an
   express, 2026-12-24, testers). The times follow every
-  change. "Make" saves it, and the САВПЭ goes by it at once: an unticked
+  change. Under the express tick: «Двери закрываются» before the next stop,
+  and, on a route with more than one voice, the voice («Основной», then the
+  folders by name), with how many of the train's stops it says
+  (2026-12-27, testers; "Another voice, and the doors first" above). Both
+  belong to the train. Chosen once, they stay for the next timetables made
+  till the game is closed, and are not in the settings; not chosen yet, a
+  timetable the train goes by gives its own, a new one the main voice and
+  the usual order.
+  "Make" saves it, and the САВПЭ goes by it at once: an unticked
   stop is passed (not announced, not counted to), the screen shows the
   times.
 - **Running times**: the path's speed posts for the train's category and
@@ -756,10 +807,12 @@ can choose it again.
   line), `end`. A passenger train's (2026-12-23; older openRTS skips
   them): `kind passenger`, `hauled <cars> <mass, t> <force, kN> <power,
   kW> <locomotive>` and `resistance <N at 0 km/h> <at 10> ... <at 200>`,
-  what its times were worked out with.
+  what its times were worked out with. A train with another voice or the doors
+  first (2026-12-27; older openRTS skips them, and loses them when it saves
+  a timetable of this route): `voice <folder>`, `doors first`.
 - **A saved game** (2026-12-21, testers) keeps the number the train goes
   by (`savpe_train=` in its `[engineer]` part); loading it takes that
-  timetable again from the file. A save without it, or of a network game,
+  timetable again from the file, its voice and order with it. A save without it, or of a network game,
   takes none.
 - **Taken back** by its number on the "поезд" page (an informer without a
   screen: by the number on the КЛУБ): the stops matched by name in order (km within 1); the path's stops not in it are passed, its
@@ -806,11 +859,16 @@ number given to the game, the run screen with a train, the signal letters,
 ТЕСТ, ПУСК and the way, standing and late, power off, no way without a
 train), `own_voice_checks` (the phrases and
 names of a folder, a later folder's file, a name beginning with "сл", a
-name's first words, what the device says with them) and
+name's first words, what the device says with them), 2026-12-27
+`doors_first_checks` (an ordinary departure turned, the welcome, the
+arrivals and the last stop's not, a whole recording, a phrase missing) and
+`other_voice_checks` (which folders are voices, a mod's and the route's as
+one, any case, one over the main one, a voice not there), and
 `timetable_checks` (a run at one limit, the top speed, a lower limit on
 the way, the train's length, a switch, strict against easy, the times with
 and without a stop, the number's rules, the file written and read back, a
-saved timetable on a changed path, the clock); 2026-12-20 `pusk_checks`
+saved timetable on a changed path, the clock, the `voice` and `doors`
+lines); 2026-12-20 `pusk_checks`
 (nothing before the first ПУСК, the welcome, arriving by the distance,
 ПУСК between two stops; 2026-12-21 the timer: 15 s before the departure,
 late 15 s after the stop, the pause, no timetable, without the key, a
@@ -826,7 +884,11 @@ and `resistance` lines), `key_beep_checks`, `except_checks`
 («кроме» by its names; 0, 1 and several stops left out; no `кроме`
 file; a stop without a voice; left out only between the start and the
 end; the welcome at the first ПУСК; «без остановок, кроме» and the
-express, their names, fallbacks and the `express` line). `openrts.sound`:
+express, their names, fallbacks and the `express` line).
+`openrts.savpe_route`: a timetable's voice and order along a path, a voice
+not there. `openrts.savpe_maker`: the maker's window by the mouse (the
+tick, the voices' list, the choice kept for the next trains, the file) and
+nothing past its edge from 1000 down to 360 px. `openrts.sound`:
 `test_wav_kinds` (every WAV kind above decodes to its tone, the odd
 layouts, what is not read says why), `test_announcer` (a voice not given
 its volume is silent; the announcer's file reaches the mixer at full

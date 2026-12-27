@@ -669,23 +669,150 @@ void savpe_add_own_voices(SavpeOwnVoices& own, const std::vector<std::string>& f
     }
 }
 
-std::size_t savpe_apply_own_voices(std::vector<SavpeStop>& stops, const SavpeOwnVoices& own) {
+namespace {
+
+// Own voices' files by the stops they name.
+struct NamedFiles {
     // The names' files and the "сл" ones by their keys (a name beginning
     // with "сл", Слюдянка, is in both: its own key, and the rest's).
     std::map<std::string, std::string> names, departures;
-    for (const auto& [stem, path] : own.files) {
-        names.emplace(savpe_name_key(stem), path);
-        const auto folded = core::fold_case(stem);
-        if (folded.starts_with(departure_mark) && folded.size() > departure_mark.size())
-            departures.emplace(savpe_name_key(std::string_view(stem).substr(departure_mark.size())), path);
+    explicit NamedFiles(const SavpeOwnVoices& own) {
+        for (const auto& [stem, path] : own.files) {
+            names.emplace(savpe_name_key(stem), path);
+            const auto folded = core::fold_case(stem);
+            if (folded.starts_with(departure_mark) && folded.size() > departure_mark.size())
+                departures.emplace(savpe_name_key(std::string_view(stem).substr(departure_mark.size())), path);
+        }
     }
+    // A stop's files; the words left out of its name to find each (none: 0;
+    // not found: more than any).
+    struct Found {
+        std::string voice, departure;
+        std::size_t voice_short = SIZE_MAX, departure_short = SIZE_MAX;
+    };
+    [[nodiscard]] Found of(const SavpeStop& stop) const {
+        Found out;
+        const auto keys = stop_keys(stop.name);
+        for (std::size_t k = 0; k < keys.size(); ++k) {
+            if (const auto it = names.find(keys[k]); out.voice.empty() && it != names.end()) {
+                out.voice = it->second;
+                out.voice_short = k;
+            }
+            if (const auto it = departures.find(keys[k]); out.departure.empty() && it != departures.end()) {
+                out.departure = it->second;
+                out.departure_short = k;
+            }
+        }
+        return out;
+    }
+};
+
+// The phrases that are there over the ones before.
+void over_phrases(SavpePhrases& phrases, const SavpePhrases& mine) {
+    for (const auto phrase : {&SavpePhrases::next, &SavpePhrases::doors, &SavpePhrases::welcome, &SavpePhrases::all_stops, &SavpePhrases::terminus,
+                              &SavpePhrases::except, &SavpePhrases::before_terminus, &SavpePhrases::belongings, &SavpePhrases::all_stops_except,
+                              &SavpePhrases::no_stops, &SavpePhrases::with_stops})
+        if (!(mine.*phrase).empty()) phrases.*phrase = mine.*phrase;
+}
+
+std::size_t files_of(const SavpeOwnVoices& own) {
+    std::size_t out = own.files.size();
+    for (const auto* f : {&own.phrases.next, &own.phrases.doors, &own.phrases.welcome, &own.phrases.all_stops, &own.phrases.terminus,
+                          &own.phrases.except, &own.phrases.before_terminus, &own.phrases.belongings, &own.phrases.all_stops_except,
+                          &own.phrases.no_stops, &own.phrases.with_stops})
+        out += f->empty() ? 0 : 1;
+    return out;
+}
+
+// The folders a route's other voices lie in: its own voices' ones.
+std::vector<core::VirtualPath> voice_places(const std::string_view route_folder) {
+    std::vector<core::VirtualPath> out;
+    if (route_folder.empty()) return out;
+    const auto folders = savpe_own_voice_folders(route_folder);
+    // The first is every route's: the folders in it are the routes'.
+    for (std::size_t i = 1; i < folders.size(); ++i)
+        if (const auto path = core::VirtualPath::parse(folders[i])) out.push_back(*path);
+    return out;
+}
+
+// The sound files right in a folder.
+std::vector<std::string> sounds_in(const core::Vfs& vfs, const core::VirtualPath& folder) {
+    std::vector<std::string> out;
+    if (!vfs.is_directory(folder)) return out;
+    for (const auto& entry : vfs.list(folder))
+        if (!entry.directory && sound_file(entry.path.filename())) out.push_back(entry.path.str());
+    return out;
+}
+
+} // namespace
+
+std::vector<std::string> savpe_other_voices(const core::Vfs& vfs, const std::string_view route_folder) {
+    std::map<std::string, std::string> found; // by the name's folded case
+    for (const auto& place : voice_places(route_folder)) {
+        if (!vfs.is_directory(place)) continue;
+        for (const auto& entry : vfs.list(place)) {
+            const std::string name(entry.path.filename());
+            // (A name the timetables' file cannot keep is none.)
+            if (!entry.directory || std::any_of(name.begin(), name.end(), [](const char c) { return static_cast<unsigned char>(c) < 0x20; })) continue;
+            const auto sounds = sounds_in(vfs, entry.path);
+            const bool named = std::any_of(sounds.begin(), sounds.end(), [](const std::string& file) {
+                const auto key = savpe_name_key(file_stem(file));
+                return digits_of(key).size() < key.size();
+            });
+            if (named) found[core::fold_case(name)] = name;
+        }
+    }
+    std::vector<std::string> out;
+    for (auto& [key, name] : found) out.push_back(std::move(name));
+    return out;
+}
+
+SavpeOwnVoices savpe_read_own_voices(const core::Vfs& vfs, const std::string_view route_folder, const std::string_view voice) {
+    SavpeOwnVoices out;
+    if (voice.empty()) {
+        for (const auto& folder : savpe_own_voice_folders(route_folder))
+            if (const auto path = core::VirtualPath::parse(folder)) savpe_add_own_voices(out, sounds_in(vfs, *path));
+        return out;
+    }
+    // A folder's name alone, no way out of the route's.
+    if (voice.find_first_of("/\\") != std::string_view::npos) return out;
+    for (const auto& place : voice_places(route_folder))
+        if (const auto path = place.resolve(voice); path && path->parent() == place) savpe_add_own_voices(out, sounds_in(vfs, *path));
+    return out;
+}
+
+std::size_t savpe_apply_voice(std::vector<SavpeStop>& stops, const SavpeOwnVoices& voice, const SavpeOwnVoices& own, const SavpePhrases& phrases) {
+    const NamedFiles mine(voice), main(own);
     std::size_t given = 0;
     for (auto& stop : stops) {
-        std::string voice, departure;
-        for (const auto& key : stop_keys(stop.name)) {
-            if (const auto it = names.find(key); voice.empty() && it != names.end()) voice = it->second;
-            if (const auto it = departures.find(key); departure.empty() && it != departures.end()) departure = it->second;
+        const auto files = mine.of(stop), before = main.of(stop);
+        const bool named = !files.voice.empty() && files.voice_short <= before.voice_short;
+        const bool leaving = !files.departure.empty() && files.departure_short <= before.departure_short;
+        if (named) {
+            stop.voice = files.voice;
+            stop.arrival.clear();
+            // Its phrases the own ones, not the installed voice's it had.
+            if (!stop.own) {
+                stop.next = own.phrases.next;
+                stop.doors = own.phrases.doors;
+            }
         }
+        if (!voice.phrases.next.empty()) stop.next = voice.phrases.next;
+        if (!voice.phrases.doors.empty()) stop.doors = voice.phrases.doors;
+        if (leaving) stop.approach = {files.departure};
+        else if (named && !(stop.next.empty() && phrases.next.empty()) && !(stop.doors.empty() && phrases.doors.empty())) stop.approach.clear();
+        if (!named && !leaving) continue;
+        stop.own = stop.chosen = true;
+        ++given;
+    }
+    return given;
+}
+
+std::size_t savpe_apply_own_voices(std::vector<SavpeStop>& stops, const SavpeOwnVoices& own) {
+    const NamedFiles files(own);
+    std::size_t given = 0;
+    for (auto& stop : stops) {
+        const auto [voice, departure, voice_short, departure_short] = files.of(stop);
         if (voice.empty() && departure.empty()) continue;
         stop.voice = voice;
         stop.approach.clear();
@@ -727,7 +854,8 @@ std::string savpe_voice_file_name(const std::string_view stop_name) {
 }
 
 SavpeVoicing savpe_voice_stops(std::vector<SavpeStop>& stops, const std::vector<SavpeVoiceLine>& lines,
-                               const std::optional<core::VirtualPath>& script_folder, const core::Vfs& vfs, const std::string_view route_folder) {
+                               const std::optional<core::VirtualPath>& script_folder, const core::Vfs& vfs, const std::string_view route_folder,
+                               const std::string_view voice) {
     SavpeVoicing out;
     // The installed files as the VFS's paths, those there alone (an
     // installation may lack some: the Moscow line's names, testers
@@ -754,36 +882,49 @@ SavpeVoicing savpe_voice_stops(std::vector<SavpeStop>& stops, const std::vector<
     out.line = match_savpe_voices(stops, there);
     if (out.line >= 0) out.phrases = savpe_line_phrases(there[static_cast<std::size_t>(out.line)]);
     // The own voices, over the installed ones.
-    SavpeOwnVoices own;
-    for (const auto& folder : savpe_own_voice_folders(route_folder)) {
-        const auto path = core::VirtualPath::parse(folder);
-        if (!path || !vfs.is_directory(*path)) continue;
-        std::vector<std::string> files;
-        for (const auto& entry : vfs.list(*path))
-            if (!entry.directory) files.push_back(entry.path.str());
-        savpe_add_own_voices(own, files);
+    const auto own = savpe_read_own_voices(vfs, route_folder);
+    out.own_files = files_of(own);
+    savpe_apply_own_voices(stops, own);
+    over_phrases(out.phrases, own.phrases);
+    // The voice chosen for the train, over the main one.
+    if (!voice.empty()) {
+        const auto chosen = savpe_read_own_voices(vfs, route_folder, voice);
+        const auto files = files_of(chosen);
+        out.voice_found = files > 0;
+        out.own_files += files;
+        over_phrases(out.phrases, chosen.phrases);
+        out.voice_stops = savpe_apply_voice(stops, chosen, own, out.phrases);
     }
-    out.own_files = own.files.size();
-    for (const auto* f : {&own.phrases.next, &own.phrases.doors, &own.phrases.welcome, &own.phrases.all_stops, &own.phrases.terminus,
-                          &own.phrases.except, &own.phrases.before_terminus, &own.phrases.belongings, &own.phrases.all_stops_except,
-                          &own.phrases.no_stops, &own.phrases.with_stops})
-        out.own_files += f->empty() ? 0 : 1;
-    out.own = savpe_apply_own_voices(stops, own);
-    const auto over = [](std::string& phrase, const std::string& mine) {
-        if (!mine.empty()) phrase = mine;
-    };
-    over(out.phrases.next, own.phrases.next);
-    over(out.phrases.doors, own.phrases.doors);
-    over(out.phrases.welcome, own.phrases.welcome);
-    over(out.phrases.all_stops, own.phrases.all_stops);
-    over(out.phrases.terminus, own.phrases.terminus);
-    over(out.phrases.except, own.phrases.except);
-    over(out.phrases.before_terminus, own.phrases.before_terminus);
-    over(out.phrases.belongings, own.phrases.belongings);
-    over(out.phrases.all_stops_except, own.phrases.all_stops_except);
-    over(out.phrases.no_stops, own.phrases.no_stops);
-    over(out.phrases.with_stops, own.phrases.with_stops);
-    for (const auto& stop : stops) out.installed += stop.voiced() && !stop.own ? 1 : 0;
+    for (const auto& stop : stops) {
+        out.own += stop.own ? 1 : 0;
+        out.installed += stop.voiced() && !stop.own ? 1 : 0;
+    }
+    return out;
+}
+
+std::vector<SavpeVoiceChoice> savpe_voice_choices(std::vector<SavpeStop> stops, const std::vector<SavpeVoiceLine>& lines,
+                                                  const std::optional<core::VirtualPath>& script_folder, const core::Vfs& vfs,
+                                                  const std::string_view route_folder) {
+    // Without the voices they may have.
+    for (auto& s : stops) {
+        s.voice.clear();
+        s.approach.clear();
+        s.arrival.clear();
+        s.next.clear();
+        s.doors.clear();
+        s.own = s.chosen = false;
+    }
+    std::vector<SavpeVoiceChoice> out(1);
+    for (auto& name : savpe_other_voices(vfs, route_folder)) out.push_back({.name = std::move(name)});
+    for (auto& choice : out) {
+        auto voiced = stops;
+        const auto voicing = savpe_voice_stops(voiced, lines, script_folder, vfs, route_folder, choice.name);
+        for (const auto& s : voiced) choice.says.push_back(choice.name.empty() ? s.voiced() : s.chosen);
+        // The last is no one's ordinary next stop here, so one more after it.
+        voiced.push_back({});
+        const SavpeDevice device(voiced, {}, voicing.phrases);
+        for (std::size_t i = 0; i + 1 < voiced.size(); ++i) choice.fixed.push_back(!device.departure_files(i).empty() && !device.doors_can_lead(i));
+    }
     return out;
 }
 
@@ -1083,16 +1224,32 @@ std::vector<std::string> SavpeDevice::welcome_files() const {
     return out;
 }
 
+bool SavpeDevice::doors_can_lead(const std::size_t next) const noexcept {
+    if (next + 1 >= stops_.size()) return false;
+    const auto& stop = stops_[next];
+    if (stop.voice.empty() || (stop.doors.empty() && phrases_.doors.empty())) return false;
+    // Its whole recording gives way to all three parts only.
+    return stop.approach.empty() || !stop.next.empty() || !phrases_.next.empty();
+}
+
 std::vector<std::string> SavpeDevice::departure_files(const std::size_t next) const {
     if (next >= stops_.size()) return {};
     const auto& stop = stops_[next];
+    const auto& n = stop.next.empty() ? phrases_.next : stop.next;
+    const auto& d = stop.doors.empty() ? phrases_.doors : stop.doors;
+    std::vector<std::string> out;
+    if (doors_first_ && doors_can_lead(next)) {
+        out.push_back(d);
+        if (!n.empty()) out.push_back(n);
+        out.push_back(stop.voice);
+        return out;
+    }
     if (!stop.approach.empty()) return stop.approach;
     if (stop.voice.empty()) return {};
-    std::vector<std::string> out;
-    if (const auto& n = stop.next.empty() ? phrases_.next : stop.next; !n.empty()) out.push_back(n);
+    if (!n.empty()) out.push_back(n);
     out.push_back(stop.voice);
     if (next + 1 == stops_.size() && !phrases_.terminus.empty()) out.push_back(phrases_.terminus); // testers 2026-12-25
-    if (const auto& d = stop.doors.empty() ? phrases_.doors : stop.doors; !d.empty()) out.push_back(d);
+    if (!d.empty()) out.push_back(d);
     return out;
 }
 

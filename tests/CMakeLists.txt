@@ -1354,6 +1354,16 @@ openrts_copy_wgpu_runtime(openrts_savpe_route_test)
 target_link_libraries(openrts_savpe_route_test PRIVATE openrts_viewer_core)
 add_test(NAME openrts.savpe_route COMMAND openrts_savpe_route_test)
 
+# The timetable maker's window in an ImGui of the test's own: the doors' order
+# and the voice chosen, kept for the next trains, saved with each.
+if(TARGET openrts_ui)
+    add_executable(openrts_savpe_maker_test savpe_maker_test.cpp)
+    openrts_configure_target(openrts_savpe_maker_test)
+    openrts_copy_wgpu_runtime(openrts_savpe_maker_test)
+    target_link_libraries(openrts_savpe_maker_test PRIVATE openrts_viewer_core openrts_ui openrts_formats openrts_text)
+    add_test(NAME openrts.savpe_maker COMMAND openrts_savpe_maker_test)
+endif()
+
 add_executable(openrts_ray_mask_test ray_mask_test.cpp)
 openrts_configure_target(openrts_ray_mask_test)
 target_link_libraries(openrts_ray_mask_test PRIVATE openrts_renderer)

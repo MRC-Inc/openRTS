@@ -4,9 +4,13 @@
 // stage 2 its device, stage 3 its screen and keys, stage 4 its timetables.
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 
+#include <openrts/core/vfs.hpp>
+#include <openrts/core/virtual_path.hpp>
 #include <openrts/formats/rolling_stock.hpp>
 #include <openrts/formats/sound.hpp>
 #include <openrts/simulation/savpe.hpp>
@@ -535,6 +539,28 @@ void timetable_checks() {
               back[0].stops.size() == 3 && back[0].stops[1].name == "Б\tэто" && !back[0].stops[1].stops && back[0].stops[2].arrival == s[2].arrival &&
               back[0].stops[0].station && !back[0].stops[1].station && std::abs(back[0].stops[2].km - 15.0f) < 0.01f,
           "the file written and read back");
+    {
+        // How it is announced (testers 2026-12-27): lines of their own, only
+        // when not the usual; a file without them is as before.
+        check(text.find("voice\t") == std::string::npos && text.find("doors\t") == std::string::npos && back[0].voice.empty() && !back[0].doors_first,
+              "the main voice and the usual order: no lines more in the file");
+        auto other = timetable;
+        other.number = 7163;
+        other.voice = "Женский голос";
+        other.doors_first = true;
+        const auto two_text = savpe_write_timetables({timetable, other});
+        const auto two = savpe_read_timetables(two_text);
+        check(two.size() == 2 && two[0].voice.empty() && !two[0].doors_first && two[1].voice == "Женский голос" && two[1].doors_first &&
+                  two[1].stops.size() == 3 && two[1].start == other.start,
+              "each train its own voice and order");
+        // As an older openRTS reads it: a line it does not know, skipped.
+        auto unknown = two_text;
+        for (const std::string key : {"voice\t", "doors\t"}) unknown.replace(unknown.find(key), key.size() - 1, "later");
+        const auto older = savpe_read_timetables(unknown);
+        check(older.size() == 2 && older[1].number == 7163 && older[1].voice.empty() && !older[1].doors_first && older[1].stops.size() == 3 &&
+                  older[1].stops[2].arrival == other.stops[2].arrival,
+              "lines not known: skipped, the timetable whole");
+    }
 
     std::vector<SavpeStop> changed = stops;
     changed[1].name = "X";
@@ -1533,6 +1559,170 @@ void own_voice_checks() {
           "the own voices' folders");
 }
 
+// "Двери закрываются" before the next stop (testers 2026-12-27): the
+// ordinary departures alone, of parts; the welcome, the last stop's and the
+// arrivals as they are.
+void doors_first_checks() {
+    using namespace openrts::simulation;
+    using Files = std::vector<std::string>;
+    std::vector<SavpeStop> stops(6);
+    const char* names[] = {"a", "b", "c", "d", "e", "z"};
+    for (std::size_t i = 0; i < stops.size(); ++i) {
+        stops[i].name = names[i];
+        stops[i].voice = std::string(names[i]) + ".wav";
+    }
+    stops[2].approach = {"slc.wav"};        // a whole recording beside its name
+    stops[3].voice.clear();
+    stops[3].approach = {"sld.wav"};        // a whole recording alone
+    stops[4].next = "her_next.wav";         // its own voice's phrases
+    stops[4].doors = "her_doors.wav";
+    SavpePhrases phrases;
+    phrases.next = "next.wav";
+    phrases.doors = "doors.wav";
+    phrases.terminus = "terminus.wav";
+    phrases.welcome = "welcome.wav";
+    const std::vector<double> along = {0.0, 1000.0, 2000.0, 3000.0, 4000.0, 5000.0};
+    const SavpeDevice usual(stops, along, phrases);
+    SavpeDevice turned(stops, along, phrases);
+    turned.set_doors_first(true);
+    check(usual.departure_files(1) == Files{"next.wav", "b.wav", "doors.wav"} && usual.departure_files(2) == Files{"slc.wav"}, "not ticked: as it was");
+    check(turned.departure_files(1) == Files{"doors.wav", "next.wav", "b.wav"}, "ticked: двери закрываются, следующая, the name");
+    check(turned.departure_files(2) == Files{"doors.wav", "next.wav", "c.wav"}, "of parts where there are the parts, not the whole recording");
+    check(turned.departure_files(3) == Files{"sld.wav"} && !turned.doors_can_lead(3) && turned.doors_can_lead(2), "a whole recording alone stays as it is");
+    check(turned.departure_files(4) == Files{"her_doors.wav", "her_next.wav", "e.wav"}, "in the voice that says the name");
+    check(turned.departure_files(5) == Files{"next.wav", "z.wav", "terminus.wav", "doors.wav"} && !turned.doors_can_lead(5), "leaving for the last stop: not turned");
+    check(turned.welcome_files() == usual.welcome_files() && turned.arrival_files(1) == usual.arrival_files(1) &&
+              turned.arrival_files(5) == usual.arrival_files(5) && turned.terminus_files() == usual.terminus_files(),
+          "the welcome, the arrivals and the last stop's: the same");
+    // Phrases that are not there: no doors, nothing to turn; no "следующая",
+    // the doors and the name (but never instead of a whole recording).
+    auto some = phrases;
+    some.doors.clear();
+    SavpeDevice no_doors(stops, along, some);
+    no_doors.set_doors_first(true);
+    check(no_doors.departure_files(1) == Files{"next.wav", "b.wav"} && no_doors.departure_files(2) == Files{"slc.wav"}, "no «двери закрываются»: as it was");
+    some = phrases;
+    some.next.clear();
+    SavpeDevice no_next(stops, along, some);
+    no_next.set_doors_first(true);
+    check(no_next.departure_files(1) == Files{"doors.wav", "b.wav"} && no_next.departure_files(2) == Files{"slc.wav"}, "no «следующая»: the doors and the name");
+    check(turned.departure_files(6).empty() && !turned.doors_can_lead(6), "no such stop: nothing");
+}
+
+// The route's other voices (testers 2026-12-27): the folders beside its main
+// one's files, and one of them over the main one, file by file.
+void other_voice_checks() {
+    using namespace openrts;
+    using namespace openrts::simulation;
+    namespace fs = std::filesystem;
+    using Files = std::vector<std::string>;
+    const auto root = fs::temp_directory_path() / "openrts_savpe_voices_test";
+    std::error_code error;
+    fs::remove_all(root, error);
+    const auto put = [&](const std::string& base, const std::string& file) {
+        const auto path = root / fs::path(std::u8string(base.begin(), base.end())) / fs::path(std::u8string(file.begin(), file.end()));
+        fs::create_directories(path.parent_path());
+        std::ofstream(path, std::ios::binary) << "x";
+    };
+    const std::string players = "game/SOUND/OPENRTS/SAVPE/Kuban_RTS/", routes = "game/ROUTES/kuban_rts/SOUND/SAVPE/", mods = "mod/SOUND/OPENRTS/SAVPE/kuban_rts/";
+    for (const char* file : {"МЖК.wav", "Сады.wav", "слСады.wav", "Ведмидовка-2 Пост.wav", "63 км.wav", "следующая.wav", "двери закрываются.wav",
+                             "добро пожаловать.wav", "Voice1/мжк.ogg", "Voice1/Сады.wav", "Voice1/Ведмидовка-2.wav", "Voice1/двери закрываются.wav",
+                             "Женский голос/слМЖК.wav", "исходники/заметки.txt", "исходники/глубже/МЖК.wav", "6101/1.wav", "6101/2.wav", "пустая/x.txt"})
+        put(players, file);
+    put(routes, "VOICE1/63 км.wav");
+    put(mods, "анна/МЖК.wav");
+    put(mods, "voice1/МЖК.wav"); // the mod's file over the installation's of that voice
+    put("game/SOUND/OPENRTS/SAVPE/other/", "МЖК.wav"); // a route without the phrases
+    put("game/SOUND/OPENRTS/SAVPE/other/", "слСады.wav");
+    put("game/SOUND/OPENRTS/SAVPE/", "Диктор/МЖК.wav"); // beside the routes' folders: a route's of that name, no voice
+    core::Vfs vfs;
+    vfs.mount_directory(root / "game");
+    vfs.mount_directory(root / "mod");
+    vfs.build_index();
+
+    auto voices = savpe_other_voices(vfs, "KUBAN_rts");
+    for (auto& v : voices) v = core::fold_case(v);
+    check(voices == Files{"voice1", "анна", "женский голос"},
+          "the voices by name: a mod's and the route's own places too, one name one voice; no recordings by number, no folder without sounds");
+    check(savpe_other_voices(vfs, "other").empty() && savpe_other_voices(vfs, "").empty(), "another route: none");
+
+    const auto own = savpe_read_own_voices(vfs, "Kuban_RTS");
+    check(own.files.size() == 5 && !own.phrases.welcome.empty(), "the main voice: its folder's own files, not the voices' in it");
+    const auto one = savpe_read_own_voices(vfs, "Kuban_RTS", "vOICE1");
+    check(one.files.size() == 4 && one.phrases.next.empty() && !one.phrases.doors.empty(), "a voice by its name in any case, of all its places");
+    check(savpe_read_own_voices(vfs, "Kuban_RTS", "нет такого").files.empty() && savpe_read_own_voices(vfs, "Kuban_RTS", "..").files.empty() &&
+              savpe_read_own_voices(vfs, "Kuban_RTS", "../Диктор").files.empty() && savpe_read_own_voices(vfs, "Kuban_RTS", ".").files.empty(),
+          "no such voice, and no way out of the route's folder: nothing");
+
+    const auto path = [] {
+        std::vector<SavpeStop> stops(6);
+        const char* names[] = {"Краснодар-1", "о.п. МЖК", "о.п. Сады", "Ведмидовка-2 Пост", "о.п. 63 км", "Тимашевская-1"};
+        for (std::size_t i = 0; i < stops.size(); ++i) stops[i].name = names[i];
+        return stops;
+    };
+    const auto in = [](const std::string& file, const std::string_view folder) { return core::fold_case(file).find(core::fold_case(folder)) != std::string::npos; };
+    auto stops = path();
+    const auto usual = savpe_voice_stops(stops, {}, std::nullopt, vfs, "Kuban_RTS");
+    check(usual.own == 4 && usual.voice_stops == 0 && !usual.voice_found && !in(stops[1].voice, "voice1") && !stops[1].chosen, "no voice asked for: the main one");
+    check(stops[2].approach.size() == 1, "the main voice's whole recording of leaving for Сады");
+
+    stops = path();
+    const auto voicing = savpe_voice_stops(stops, {}, std::nullopt, vfs, "Kuban_RTS", "voice1");
+    check(voicing.voice_found && voicing.voice_stops == 3 && voicing.own == 4 && voicing.own_files == usual.own_files + 5, "its stops, the main one's for the rest");
+    check(in(stops[1].voice, "voice1/") && stops[1].chosen && in(stops[4].voice, "voice1/63 км.wav") && in(stops[4].voice, "routes/"), "its files, the route's place too");
+    check(in(stops[3].voice, "пост.wav") && !stops[3].chosen, "the main one's fuller name before its shorter one");
+    check(in(voicing.phrases.doors, "voice1/") && !in(voicing.phrases.next, "voice1/") && !in(voicing.phrases.welcome, "voice1/") && !voicing.phrases.welcome.empty(),
+          "a phrase it has is its, the others the main one's");
+    check(in(stops[2].voice, "voice1/сады.wav") && stops[2].approach.empty(), "a stop it names: of parts, not the main one's whole recording");
+    SavpeDevice device(stops, {0.0, 1.0, 2.0, 3.0, 4.0, 5.0}, voicing.phrases);
+    const auto leaving = device.departure_files(1);
+    check(leaving.size() == 3 && in(leaving[0], "rts/следующая.wav") && in(leaving[1], "voice1/") && in(leaving[2], "voice1/двери"), "leaving for МЖК: of both voices' files");
+    const auto kept = device.departure_files(3);
+    check(kept.size() == 3 && in(kept[2], "voice1/двери"), "its phrases with the main one's name too");
+
+    stops = path();
+    const auto woman = savpe_voice_stops(stops, {}, std::nullopt, vfs, "Kuban_RTS", "женский ГОЛОС");
+    check(woman.voice_stops == 1 && stops[1].approach.size() == 1 && in(stops[1].approach[0], "женский голос/слмжк.wav") && in(stops[1].voice, "rts/мжк.wav"),
+          "its whole recording of a leaving alone: the name the main one's");
+
+    stops = path();
+    const auto missing = savpe_voice_stops(stops, {}, std::nullopt, vfs, "Kuban_RTS", "нет такого");
+    auto main_stops = path();
+    savpe_voice_stops(main_stops, {}, std::nullopt, vfs, "Kuban_RTS");
+    check(!missing.voice_found && missing.voice_stops == 0 && missing.own == usual.own && missing.phrases.doors == usual.phrases.doors && stops[1].voice == main_stops[1].voice &&
+              stops[2].approach == main_stops[2].approach,
+          "a voice that is not there: the main one");
+
+    const auto choices = savpe_voice_choices(path(), {}, std::nullopt, vfs, "Kuban_RTS");
+    check(choices.size() == 4 && choices[0].name.empty() && core::fold_case(choices[1].name) == "voice1", "the choices: the main one first");
+    if (choices.size() == 4) {
+        using Marks = std::vector<std::uint8_t>;
+        check(choices[0].says == Marks{0, 1, 1, 1, 1, 0} && choices[1].says == Marks{0, 1, 1, 0, 1, 0} && choices[3].says == Marks{0, 1, 0, 0, 0, 0},
+              "the stops each says");
+        check(choices[0].fixed == Marks{0, 0, 0, 0, 0, 0} && choices[1].fixed == Marks{0, 0, 0, 0, 0, 0}, "every leaving can be of parts");
+    }
+    const auto alone = savpe_voice_choices(path(), {}, std::nullopt, vfs, "other");
+    check(alone.size() == 1 && alone[0].says == std::vector<std::uint8_t>{0, 1, 1, 0, 0, 0} && alone[0].fixed == alone[0].says,
+          "no separate phrases, a whole recording: the order of these stays");
+
+    // An installed line's voice, one stop named by the voice chosen.
+    std::vector<SavpeStop> installed(3);
+    installed[1].name = "Сады";
+    installed[1].voice = "m/sady.wav";
+    installed[1].arrival = {"m/arrive.wav"};
+    installed[1].next = "m/sled.wav";
+    installed[1].doors = "m/dver.wav";
+    SavpeOwnVoices nothing, hers;
+    savpe_add_own_voices(hers, {"v/Сады.wav"});
+    SavpePhrases line;
+    line.next = "m/sled.wav";
+    line.doors = "m/dver.wav";
+    check(savpe_apply_voice(installed, hers, nothing, line) == 1 && installed[1].voice == "v/Сады.wav" && installed[1].arrival.empty() && installed[1].next.empty() &&
+              installed[1].own && installed[1].chosen && !installed[0].chosen,
+          "over the installed САВПЭ's");
+    fs::remove_all(root, error);
+}
+
 // A train's own recordings (testers 2026-12-21: most lines have whole
 // recordings by train number alone, "6452_Nara_Aprelevka\1.wav … 17.wav"):
 // read by its timetable in the script, fitted to a timetable's stops,
@@ -1842,6 +2032,8 @@ int main() {
     except_checks();
     voice_checks();
     own_voice_checks();
+    doors_first_checks();
+    other_voice_checks();
     recording_checks();
     carry_on_checks();
     if (failures == 0) std::cout << "savpe: ok" << std::endl;

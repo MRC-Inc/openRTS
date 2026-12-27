@@ -8,6 +8,8 @@
 #include <iterator>
 #include <system_error>
 
+#include <openrts/core/virtual_path.hpp>
+#include <openrts/ui/layout.hpp>
 #include <openrts/ui/text.hpp>
 
 #ifdef OPENRTS_HAS_IMGUI
@@ -72,6 +74,15 @@ void SavpeMaker::open(Source source, const simulation::SavpeTimetable* current) 
             draft_.stops[i].set_arrival = was.set_arrival;
         }
     }
+    // How it is announced: the player's last choice here, else that timetable's.
+    Choice choice;
+    if (choice_ && announced()) choice = *choice_;
+    else if (current && current->path == source_.path) choice = {current->voice, current->doors_first};
+    draft_.doors_first = choice.doors_first;
+    // A voice this route has not: the main one (the choice kept for the routes that have it).
+    draft_.voice.clear();
+    for (const auto& voice : source_.voice_choices)
+        if (core::fold_case(voice.name) == core::fold_case(choice.voice)) draft_.voice = voice.name;
     if (!draft_.hauled) draft_.kind = simulation::SavpeTrainKind::multiple_unit;
     else if (source_.passenger) draft_.kind = simulation::SavpeTrainKind::passenger;
     draft_.path = source_.path;
@@ -87,6 +98,32 @@ void SavpeMaker::open(Source source, const simulation::SavpeTimetable* current) 
     message_.clear();
     open_ = true;
 }
+
+#ifdef OPENRTS_HAS_IMGUI
+namespace {
+
+// A radio button whose label wraps at the window's edge, as ui::wrapped_checkbox's.
+bool wrapped_radio(const char* label, int* value, const int button) {
+    ImGui::PushID(button);
+    bool chosen = ImGui::RadioButton("##mode", value, button);
+    ImGui::PopID();
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    ui::wrapped_text(label);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+        *value = button;
+        chosen = true;
+    }
+    return chosen;
+}
+
+void warning(const std::string& text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.3f, 1.0f));
+    ui::wrapped_text(text.c_str());
+    ImGui::PopStyleColor();
+}
+
+} // namespace
+#endif
 
 void SavpeMaker::recompute() {
     simulation::savpe_make_times(draft_, source_.along, source_.limits, source_.train_length, source_.max_speed);
@@ -115,11 +152,61 @@ std::optional<simulation::SavpeTimetable> SavpeMaker::save(const bool replace) {
     return draft_;
 }
 
+// How the train is announced (testers 2026-12-27): the order of an ordinary
+// departure's words, the route's voice when it has more than one.
+void SavpeMaker::draw_voice() {
+#ifdef OPENRTS_HAS_IMGUI
+    const auto& voices = source_.voice_choices;
+    const auto chosen = std::find_if(voices.begin(), voices.end(), [&](const auto& v) { return v.name == draft_.voice; });
+    if (ui::wrapped_checkbox(tr("«Двери закрываются» before the next stop##savpe_doors"), &draft_.doors_first))
+        choice_ = {draft_.voice, draft_.doors_first};
+    // The stops made: said by the voice, and those whose leaving keeps its
+    // order (one recording, no such phrase), but the first and the last.
+    std::size_t made = 0, said = 0, fixed = 0;
+    if (chosen != voices.end()) {
+        std::vector<std::size_t> stops;
+        for (std::size_t i = 0; i < draft_.stops.size() && i < chosen->says.size() && i < chosen->fixed.size(); ++i)
+            if (draft_.stops[i].stops) stops.push_back(i);
+        made = stops.size();
+        for (std::size_t k = 0; k < stops.size(); ++k) {
+            said += chosen->says[stops[k]] ? 1 : 0;
+            if (k > 0 && k + 1 < stops.size()) fixed += chosen->fixed[stops[k]] ? 1 : 0;
+        }
+    }
+    if (draft_.doors_first && fixed > 0) ui::wrapped_hint(trf("no separate phrases, the order stays: %zu stops", fixed).c_str());
+    if (voices.size() < 2) return;
+    // Wide enough for the longest name, the label after it kept in the window.
+    const auto shown = [](const std::string& name) { return name.empty() ? tr("Main##savpe_voice") : name.c_str(); };
+    const auto& style = ImGui::GetStyle();
+    float width = 0.0f;
+    for (const auto& v : voices) width = (std::max)(width, ImGui::CalcTextSize(shown(v.name), nullptr, true).x);
+    width += style.FramePadding.x * 2.0f + ImGui::GetFrameHeight() + style.ItemInnerSpacing.x;
+    const char* label = tr("Voice##savpe_voice");
+    const float room = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(label, nullptr, true).x - style.ItemInnerSpacing.x;
+    ImGui::SetNextItemWidth((std::max)((std::min)(width, room), ImGui::GetFontSize() * 5.0f));
+    if (ImGui::BeginCombo(label, shown(draft_.voice))) {
+        for (std::size_t i = 0; i < voices.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            const bool now = voices[i].name == draft_.voice;
+            if (ImGui::Selectable(shown(voices[i].name), now) && !now) {
+                draft_.voice = voices[i].name;
+                choice_ = {draft_.voice, draft_.doors_first};
+            }
+            if (now) ImGui::SetItemDefaultFocus();
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    if (!draft_.voice.empty())
+        ui::wrapped_hint((said < made ? trf("%zu stops of %zu, the others by the main voice", said, made) : trf("%zu stops of %zu", said, made)).c_str());
+#endif
+}
+
 std::optional<simulation::SavpeTimetable> SavpeMaker::draw() {
 #ifdef OPENRTS_HAS_IMGUI
     if (!open_) return std::nullopt;
     if (dirty_) recompute();
-    ImGui::SetNextWindowSize(ImVec2(700.0f, 620.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(700.0f, 680.0f), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(source_.passenger ? tr("Passenger train's timetable###savpe_maker") : tr("САВПЭ timetable###savpe_maker"), &open_,
                       ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
@@ -164,31 +251,34 @@ std::optional<simulation::SavpeTimetable> SavpeMaker::draw() {
         break;
     }
     if (check == simulation::SavpeNumberCheck::fits) ImGui::TextDisabled("%s", check_text.c_str());
-    else ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", check_text.c_str());
+    else warning(check_text);
     // An express (testers 2026-12-22): its welcome "с остановками" and the
     // stops it makes; only with more passed than made. The voice's alone: a
     // passenger train without a САВПЭ has no tick for it.
-    if (!source_.passenger || !source_.voices.empty()) {
+    if (announced()) {
         const bool express_allowed = simulation::savpe_express_allowed(draft_);
         bool express = draft_.express && express_allowed;
         ImGui::BeginDisabled(!express_allowed);
-        if (ImGui::Checkbox(express_allowed ? tr("Express: «с остановками» and its stops##savpe_express")
-                                            : tr("Express: more stops passed than made needed##savpe_express"),
-                            &express))
+        if (ui::wrapped_checkbox(express_allowed ? tr("Express: «с остановками» and its stops##savpe_express")
+                                                 : tr("Express: more stops passed than made needed##savpe_express"),
+                                 &express))
             draft_.express = express;
         ImGui::EndDisabled();
+        draw_voice();
     }
 
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
-    if (ImGui::InputText(tr("Leaves the first stop at (hh:mm)##savpe_start"), start_.data(), start_.size())) {
+    if (ImGui::InputText("##savpe_start", start_.data(), start_.size())) {
         const double start = simulation::savpe_parse_clock(start_.data());
         if (start >= 0.0) {
             draft_.start = start;
             dirty_ = true;
         }
     }
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    ui::wrapped_text(tr("Leaves the first stop at (hh:mm)"));
     const bool start_ok = simulation::savpe_parse_clock(start_.data()) >= 0.0;
-    if (!start_ok) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", tr("The time as hh:mm, for example 12:05."));
+    if (!start_ok) warning(tr("The time as hh:mm, for example 12:05."));
 
     // The train (2026-12-23, testers): a multiple unit speeds up at one
     // rate, a loco-hauled passenger train by its traction. Coaches behind a
@@ -226,12 +316,12 @@ std::optional<simulation::SavpeTimetable> SavpeMaker::draw() {
     }
 
     int mode = draft_.strict ? 0 : 1;
-    bool mode_changed = ImGui::RadioButton(by_traction ? tr("strict: 10 km/h under the allowed speed, 0.15 m/s² up, 0.4 down")
-                                                       : tr("strict: 10 km/h under the allowed speed, 0.6 m/s²"),
-                                           &mode, 0);
-    mode_changed = ImGui::RadioButton(by_traction ? tr("easy: 20 km/h under the allowed speed, 0.1 m/s² up, 0.25 down")
-                                                  : tr("easy: 20 km/h under the allowed speed, 0.45 m/s²"),
-                                      &mode, 1) ||
+    bool mode_changed = wrapped_radio(by_traction ? tr("strict: 10 km/h under the allowed speed, 0.15 m/s² up, 0.4 down")
+                                                  : tr("strict: 10 km/h under the allowed speed, 0.6 m/s²"),
+                                      &mode, 0);
+    mode_changed = wrapped_radio(by_traction ? tr("easy: 20 km/h under the allowed speed, 0.1 m/s² up, 0.25 down")
+                                             : tr("easy: 20 km/h under the allowed speed, 0.45 m/s²"),
+                                 &mode, 1) ||
                    mode_changed;
     if (mode_changed) {
         draft_.strict = mode == 0;
@@ -264,8 +354,12 @@ std::optional<simulation::SavpeTimetable> SavpeMaker::draw() {
     const bool any_early = std::any_of(draft_.stops.begin(), draft_.stops.end(), [](const auto& s) { return s.stops && s.too_early(); });
     const float below = 3.5f + (any_early ? 2.5f : 0.0f) + (arrival_wrong_ ? 1.5f : 0.0f);
     const float table_height = (std::max)(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * below, 120.0f);
-    const auto flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
-    if (ImGui::BeginTable("##savpe_stops", 6, flags, ImVec2(0.0f, table_height))) {
+    auto flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
+    // A narrow window: sideways too, the names kept readable.
+    const float least = ImGui::GetFontSize() * 38.0f;
+    const bool narrow = ImGui::GetContentRegionAvail().x < least;
+    if (narrow) flags |= ImGuiTableFlags_ScrollX;
+    if (ImGui::BeginTable("##savpe_stops", 6, flags, ImVec2(0.0f, table_height), narrow ? least : 0.0f)) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn(tr("Stops##savpe_col"), ImGuiTableColumnFlags_WidthFixed);
         ImGui::TableSetupColumn(tr("Platform##savpe_col"), ImGuiTableColumnFlags_WidthStretch, 3.0f);
@@ -343,18 +437,12 @@ std::optional<simulation::SavpeTimetable> SavpeMaker::draw() {
     for (const auto& s : draft_.stops)
         if (s.stops && s.too_early())
             early += (early.empty() ? "" : ", ") + trf("%s (not before %s)", s.name.c_str(), simulation::savpe_clock_text(s.earliest).c_str());
-    if (!early.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.3f, 1.0f));
-        ImGui::TextWrapped("%s", trf("Earlier than the limits let the train be there: %s.", early.c_str()).c_str());
-        ImGui::PopStyleColor();
-    }
-    if (arrival_wrong_)
-        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", tr("An arrival as hh:mm or hh:mm:ss, for example 12:05:30; empty: by the limits."));
+    if (!early.empty()) warning(trf("Earlier than the limits let the train be there: %s.", early.c_str()));
+    if (arrival_wrong_) warning(tr("An arrival as hh:mm or hh:mm:ss, for example 12:05:30; empty: by the limits."));
 
     const bool ready = number_ok && start_ok && ticked >= 2;
     if (asking_replace_) {
-        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
-                           trf("Train %u is already saved on this route: replace it, or change the number.", draft_.number).c_str());
+        warning(trf("Train %u is already saved on this route: replace it, or change the number.", draft_.number));
         if (ImGui::Button(tr("Replace it##savpe"))) made = save(true);
         ImGui::SameLine();
         if (ImGui::Button(tr("Keep the saved one##savpe"))) asking_replace_ = false;
@@ -367,9 +455,9 @@ std::optional<simulation::SavpeTimetable> SavpeMaker::draw() {
         // Why it is grey, beside it.
         if (!ready) {
             ImGui::SameLine();
-            if (!number_ok) ImGui::TextDisabled("%s", tr("first fix the train's number (above)"));
-            else if (!start_ok) ImGui::TextDisabled("%s", tr("first fix the departure time (above)"));
-            else ImGui::TextDisabled("%s", tr("at least two stops ticked"));
+            ui::wrapped_hint(!number_ok  ? tr("first fix the train's number (above)")
+                             : !start_ok ? tr("first fix the departure time (above)")
+                                         : tr("at least two stops ticked"));
         }
     }
     if (!message_.empty()) ImGui::TextWrapped("%s", message_.c_str());

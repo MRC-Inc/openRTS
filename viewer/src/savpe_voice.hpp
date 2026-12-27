@@ -105,6 +105,9 @@ public:
     // Where the stops' voices come from and which have none, for the Train
     // window and the timetable maker (translated, a line or a few).
     [[nodiscard]] const std::string& voices_text() const noexcept { return voices_text_; }
+    // The route's voices for the timetable maker, the main one first
+    // (simulation::savpe_voice_choices; the script read again: on a click).
+    [[nodiscard]] std::vector<simulation::SavpeVoiceChoice> voice_choices(const core::Vfs& vfs) const;
     // The train's voices in a line (translated; empty without a number):
     // its own recordings, why they are not used, or that nothing voices it.
     // The САВПЭ timetable window's.
@@ -156,6 +159,7 @@ private:
     std::uint64_t route_made_ = 0; // its number (TrainRoute::made): an edited path's route may lie at the same address
     core::VirtualPath script_path_;
     core::VirtualPath folder_; // the script's folder: its files' paths start there
+    std::string route_folder_;
     simulation::SavpeDevice device_;
     std::uint64_t timetable_version_ = 0;
     std::uint32_t number_ = 0, recorded_ = 0;
