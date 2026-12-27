@@ -389,12 +389,12 @@ struct TcpServer::Impl {
 
     // The positions by UDP (net/datagram.hpp): one socket on the TCP
     // port's number; each offered connection's token, its player's address
-    // as its hello came from and when.
+    // as its hello came from, and whether it gets through both ways.
     struct Peer {
         std::uint64_t token{};
         sockaddr_storage address{};
         socklen_t size = 0;
-        double heard = -1.0e9;
+        net::DatagramPath path;
         std::shared_ptr<Connection> connection; // its traffic counted there
     };
     Socket udp = no_socket;
@@ -423,7 +423,7 @@ struct TcpServer::Impl {
                     connection = id;
                     peer.address = from;
                     peer.size = size;
-                    peer.heard = steady_seconds();
+                    peer.path.came(*datagram, steady_seconds());
                     if (peer.connection) {
                         peer.connection->in_bytes.fetch_add(static_cast<std::uint64_t>(got), std::memory_order_relaxed);
                         peer.connection->in_packets.fetch_add(1, std::memory_order_relaxed);
@@ -832,7 +832,7 @@ bool TcpServer::send_datagram(const ConnectionId to, const net::Bytes& bytes) {
     if (impl.udp == no_socket) return false;
     std::lock_guard lock(impl.udp_mutex);
     const auto it = impl.peers.find(to);
-    if (it == impl.peers.end() || steady_seconds() - it->second.heard > net::datagram_silence) return false;
+    if (it == impl.peers.end() || !it->second.path.open(steady_seconds())) return false;
     const auto datagram = net::make_datagram(net::DatagramKind::package, it->second.token, bytes);
     if (datagram.size() > net::datagram_largest) return false;
     const bool sent = ::sendto(impl.udp, reinterpret_cast<const char*>(datagram.data()), static_cast<int>(datagram.size()), 0,

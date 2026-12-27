@@ -4309,7 +4309,8 @@ void bots_drive_server_trains(const unsigned threads = 1) {
 // The positions by UDP (experimental, net/datagram.hpp): on the loopback
 // the server offers a token, the player's hellos are answered, a motion
 // goes up and down by UDP, and without answers the player is back on TCP.
-void over_udp() {
+// `protocol`: RTS's one or openRTS's; the consoles' UDP needs the second.
+void over_udp(const int protocol) {
     {
         const auto d = net::make_datagram(net::DatagramKind::package, 0x0123456789ABCDEFull, net::Bytes{1, 2, 3});
         const auto back = net::read_datagram(d);
@@ -4327,6 +4328,7 @@ void over_udp() {
     std::string error;
     for (int attempt = 0; attempt < 32; ++attempt) {
         auto candidate = std::make_unique<server::TcpServer>();
+        candidate->set_protocol(protocol);
         if (!candidate->listen(0, error, true)) {
             check(false, "listen: " + error);
             return;
@@ -4342,22 +4344,26 @@ void over_udp() {
     options.description = server::game_description("TestRoute", 2);
     options.counts = {20, 0, 0, 0};
     options.udp_positions = true;
+    options.consoles = true;
+    options.protocol = protocol;
     server::GameServer game(tcp, options, *network, nullptr);
     std::atomic<bool> done = false;
     std::mutex seen_mutex;
     std::vector<net::Bytes> motions; // 0x45EE as the server took them
+    std::atomic<int> voice_udp = 0, voice_tcp = 0; // 0x45DE as it took them
     // The game is the pump's: the player's connection read there, UDP off asked of it.
     std::atomic<server::ConnectionId> connection = 0;
-    std::atomic<bool> udp_off = false;
+    std::atomic<bool> udp_off = false, in_game = false;
     std::thread pump([&] {
         const auto start = std::chrono::steady_clock::now();
         while (!done) {
             for (auto& e : tcp.take_events()) {
                 if (e.kind == server::NetEvent::Kind::connected) {
-                    connection = e.connection; // the one player
+                    if (!in_game) connection = e.connection; // the player's: the last one before he is in
                     game.connected(e.connection, e.address);
                 }
                 if (e.kind == server::NetEvent::Kind::package) {
+                    if (e.id == P(Package::openrts_voice)) ++(e.datagram ? voice_udp : voice_tcp);
                     if (e.id == 0x45EE) {
                         std::lock_guard lock(seen_mutex);
                         motions.push_back(e.body);
@@ -4365,6 +4371,7 @@ void over_udp() {
                     }
                     game.received(e.connection, e.id, e.body);
                 }
+                if (e.kind == server::NetEvent::Kind::message) game.received_message(e.connection, e.type, e.body);
                 if (e.kind == server::NetEvent::Kind::closed) game.closed(e.connection);
             }
             if (udp_off.exchange(false)) game.set_udp_positions(false);
@@ -4375,8 +4382,9 @@ void over_udp() {
     net::RtsConnection client;
     const auto result = client.connect("127.0.0.1:" + std::to_string(tcp.port()), u"Udper", 5000);
     check(result.ok(), "the player logs in: " + result.error);
+    in_game = true;
     if (result.ok()) {
-        client.send(P(Package::openrts_hello), net::encode_openrts_hello());
+        client.send(P(Package::openrts_hello), net::encode_openrts_hello(net::openrts_player_features));
         std::optional<net::OpenrtsUdpOffer> offer;
         const auto until = [](const double seconds) { return std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds); };
         for (auto end = until(5.0); !offer && std::chrono::steady_clock::now() < end;) {
@@ -4412,6 +4420,50 @@ void over_udp() {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
             check(down, "the player takes it with the TCP ones");
+            // A dispatcher's console (2026-12-27): offered UDP too, its voice
+            // by it with the frames before; the player gets the talk by UDP.
+            // One of the revision before is not offered it.
+            client.send(P(Package::snapshot), {});
+            client.send(P(Package::player_pos), player_pos());
+            for (const bool older : {false, true}) {
+                if (protocol != 2) break;
+                net::RtsConnection console;
+                if (older) console.set_newest_revision(net::v2::voice_repeats_revision - 1);
+                const auto in = console.connect("127.0.0.1:" + std::to_string(tcp.port()), older ? u"Older" : u"Dsp", 5000, true);
+                check(in.ok(), "the console logs in: " + in.error);
+                if (!in.ok()) break;
+                std::optional<net::OpenrtsUdpOffer> offered;
+                for (auto end = until(older ? 1.0 : 5.0); !offered && std::chrono::steady_clock::now() < end;) {
+                    for (auto& package : console.receive())
+                        if (package.id == P(Package::openrts_udp_offer)) offered = net::decode_openrts_udp_offer(package.body);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                check(offered.has_value() != older, older ? "an older console is not offered UDP" : "a console is offered UDP after its login");
+                if (offered) {
+                    check(console.open_datagrams(offered->token, offered->port), "the console's UDP socket");
+                    for (auto end = until(5.0); !console.datagrams_live() && std::chrono::steady_clock::now() < end;)
+                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                voice_udp = voice_tcp = 0;
+                (void)client.receive();
+                std::vector<net::VoiceFrame> heard;
+                for (std::uint16_t i = 0; i <= 5; ++i) {
+                    console.send_voice({.sequence = i, .last = i == 5, .opus = i == 5 ? net::Bytes{} : net::Bytes{1, static_cast<std::uint8_t>(i)}});
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                }
+                for (auto end = until(3.0); (heard.empty() || !heard.back().last) && std::chrono::steady_clock::now() < end;) {
+                    for (auto& package : client.receive())
+                        if (package.id == P(Package::openrts_voice))
+                            if (auto f = net::decode_voice(package.body)) heard.push_back(std::move(*f));
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                // The end by UDP three times.
+                if (older) check(voice_tcp == 6 && voice_udp == 0, "the older console's voice by TCP");
+                else check(voice_udp >= 6 && voice_tcp == 0, "the console's voice by UDP");
+                check(heard.size() >= 6 && heard[4].dispatcher && heard[4].talk && heard[4].repeats.size() == net::voice_repeats && heard[4].repeats[1].opus == net::Bytes({1, 3}),
+                      "the player hears the dispatcher, the two frames before in each datagram");
+                console.close();
+            }
             // Off: no answers, back to TCP in 3 s.
             udp_off = true;
             for (auto end = until(5.0); client.datagrams_live() && std::chrono::steady_clock::now() < end;)
@@ -7145,6 +7197,13 @@ void voice_records() {
         game.received(1, P(Package::openrts_voice), net::encode_voice({.sequence = 4, .last = true}));
         // Bob: one frame, its end lost; ended a second later.
         game.received(2, P(Package::openrts_voice), net::encode_voice({.sequence = 0, .opus = net::Bytes{0x7B, 7}}));
+        // The dispatcher: a frame lost and brought back by the next one, which comes twice.
+        game.received(3, P(Package::openrts_voice), net::encode_voice({.sequence = 0, .opus = net::Bytes{0x7B, 1}, .talk = std::uint8_t{1}}));
+        const auto second = net::encode_voice({.sequence = 2, .opus = net::Bytes{0x7B, 3}, .talk = std::uint8_t{1},
+                                               .repeats = {{2, net::Bytes{0x7B, 1}}, {1, net::Bytes{0x7B, 2}}}});
+        game.received(3, P(Package::openrts_voice), second);
+        game.received(3, P(Package::openrts_voice), second);
+        game.received(3, P(Package::openrts_voice), net::encode_voice({.sequence = 3, .last = true, .talk = std::uint8_t{1}}));
         now = 0.5;
         game.tick(now);
         now = 2.0;
@@ -7168,11 +7227,17 @@ void voice_records() {
             rows.push_back(std::move(cells));
         }
     }
-    check(rows.size() == 3 && rows[0].size() == 11 && rows[0][0] == "\xEF\xBB\xBF" "date", "voice records: talks.csv, its head and two talks");
-    if (rows.size() == 3 && rows[1].size() == 11 && rows[2].size() == 11) {
+    check(rows.size() == 4 && rows[0].size() == 12 && rows[0][0] == "\xEF\xBB\xBF" "date" && rows[0][9] == "frames lost" && rows[0][10] == "file" &&
+              rows[0][11] == "frames restored",
+          "voice records: talks.csv, its head (the frames restored last) and three talks");
+    const auto dispatcher = std::find_if(rows.begin(), rows.end(), [](const auto& row) { return row.size() == 12 && row[5] == "DSP"; });
+    check(dispatcher != rows.end() && (*dispatcher)[6] == "yes" && (*dispatcher)[9] == "0" && (*dispatcher)[11] == "1",
+          "voice records: the dispatcher's talk, the frame brought back not among the lost");
+    if (dispatcher != rows.end()) rows.erase(dispatcher);
+    if (rows.size() == 3 && rows[1].size() == 12 && rows[2].size() == 12) {
         const auto& alice = rows[1][5] == "Alice" ? rows[1] : rows[2];
         const auto& bob = rows[1][5] == "Alice" ? rows[2] : rows[1];
-        check(alice[5] == "Alice" && alice[6] == "no" && alice[7] == "by radio" && alice[8] == "2" && alice[9] == "1" && alice[1].size() == 12 && alice[4] == "12:00:00",
+        check(alice[5] == "Alice" && alice[6] == "no" && alice[7] == "by radio" && alice[8] == "2" && alice[9] == "1" && alice[11] == "0" && alice[1].size() == 12 && alice[4] == "12:00:00",
               "voice records: Alice's line (not a dispatcher, heard by Bob and the dispatcher, one frame lost, the time to the ms, the game's)");
         check(bob[5] == "Bob" && bob[9] == "0", "voice records: Bob's talk, its end lost, ended");
         // Alice's file: OpusHead, OpusTags, the frames; each page's CRC right.
@@ -9152,7 +9217,8 @@ int main(int argc, char** argv) {
     bots_over_a_slow_link();
     bots_drive_server_trains();
     bots_drive_server_trains(4); // the same on worker threads (protocol v2's step 4)
-    over_udp();
+    over_udp(1);
+    over_udp(2);
     chat_voice();
     selector_voice();
     radio_call();

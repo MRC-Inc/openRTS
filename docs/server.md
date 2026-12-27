@@ -44,7 +44,7 @@ openrts-server --route Kuban_RTS --root D:\Games\MDDRTS --port 800 --season summ
 | `--no-release-delay` | a route given up with a train at its signal is let go in seconds, not in 3 min (1 min a shunting one) (2026-12-26, testers): the interlocking's cancel and artificial release (4 s) and the server's own routes, whose junctions stay held only while the train is going: those it cannot stop short of and those up to the next signal. The start form's "Отмена маршрута перед поездом — с выдержкой времени" the same, remembered |
 | `--tick-threads <n>\|auto` | how many threads step the trains the server runs (2026-12-25, protocol v2's step 4, net-protocol-v2.md): each train's exchange with its DLL host and its physics are a job on a pool of worker threads, the server's own thread one of them. `1` (the default): one train after another on the server's thread, as before; `auto`: the computer's cores less one; a number up to 64. The game is the same whatever the number: what the trains queue in their step (switches, events) is applied after all of them in a fixed order. With one of the diagnostic `OPENRTS_*_TRACE` variables of the trains' step set the server keeps to one thread. The console's `threads` at any time, `ticks` for the steps' times |
 | `--no-fast-positions` | the players send their trains' positions as RTS, every 1.5 s, not 10 times a second (net.md, "Fast positions"; the window's "Fast train positions", the console's `fastpos on\|off` at any time) |
-| `--udp-positions` | experimental: those positions by UDP on the same port number where it gets through, else TCP (net.md, "Positions by UDP"; the window's "Positions by UDP (experimental)", the console's `udppos on\|off`) |
+| `--udp-positions` | experimental: those positions by UDP on the same port number where it gets through, else TCP (net.md, "Positions by UDP"; the window's "Positions by UDP (experimental)", the console's `udppos on\|off`). The voice goes so too, a dispatcher's console's as well from protocol revision 6 (2026-12-27, net.md, "Voice at a poor link") |
 | `--no-voice` | no voice between openRTS players and dispatchers, the text chat alone (net.md, "Chat and voice"; the window's "Voice between players and dispatchers", the console's `voice on\|off` at any time) |
 | `--record-voice` | each talk kept, with the times of the talks ("Voice records" below; the window's "Record the voice") |
 | `--packet-dump [file]` | every package in and out written from the start, for taking a game apart ("The packet dump" below; the window's "Packet dump", the console's `packets on\|off`) |
@@ -1550,13 +1550,16 @@ the folder made at the first talk:
   browser, Audacity play it. Its tags: `ARTIST` the speaker, `DATE` its
   start, `OPENRTS_GAME_TIME` the game's time then, `OPENRTS_DISPATCHER`,
   `OPENRTS_ALOUD` (aloud, not on the radio).
-  A frame lost on the way (UDP) is written as a lost one, Opus conceals it
-  on playing, so the talk keeps its length; one that comes late is dropped;
+  A frame lost on the way (UDP) and not brought back by the datagrams after
+  it is written as a lost one, Opus conceals it on playing, so the talk
+  keeps its length; one that comes late is dropped;
 - `talks.csv` (UTF-8, `;` between the fields, as Excel takes it): a line
   for each talk ended: the date, its start and end to the millisecond, its
   length in seconds, the game's time at its start, the speaker, a
   dispatcher or not, how (by radio or aloud), the most who heard it at
-  once, the frames lost, its file. A talk whose end frame was lost ends a
+  once, the frames lost, its file, the frames restored (brought back by the
+  repeats, not among the lost; 2026-12-27, the last column, so the ones
+  before it stand where they stood). A talk whose end frame was lost ends a
   second after its last one; one going from the radio to aloud is two.
 
 The players are told: the server's hello says it

@@ -754,15 +754,24 @@ on|off`) with the fast positions on:
   router or firewall);
 - after an openRTS player's hello it sends `0x45EB openrts_udp_offer`: a
   random token (u64) and the port (u16);
-- the player sends a hello datagram with it once a second, the server
-  answers each from the address it came from (so a player behind NAT is
-  reached);
+- the player sends a hello datagram with it twice a second (once until
+  2026-12-27), the server answers each from the address it came from (so a
+  player behind NAT is reached);
+- the hello says whether the server's datagrams come to him (u8 1 or 0
+  after the token, 2026-12-27; at once when that changes): with no way back
+  the server saw his hellos and sent everything into nothing. It sends by
+  UDP only to one whose last hello says 1; an older openRTS's says nothing
+  and is taken as before, an older server reads no further than the token;
+- a dispatcher's console (openrts-arm, the game's) is offered it too from
+  the protocol's revision 6, for its voice alone: everything else of a
+  console stays on TCP, and one whose TCP is stuck is not let go for it;
 - a datagram: `oRU1`, a kind (1 hello, 2 answer, 3 package), the token
   (u64), then a package's frame as on TCP; at most 1200 bytes;
   `include/openrts/net/datagram.hpp`;
 - while answers come (3 s) the player sends its motion by UDP and the
   server sends it the others' by UDP; silent for 3 s, both by TCP again,
-  with no step of their own; the server takes only `0x45EE` by UDP;
+  with no step of their own; the server takes only `0x45EE` and the voice
+  (`0x45DE`) by UDP;
 - by UDP a player sends its motion 20 times a second (each physics step,
   0.05 s), by TCP 10; the others measure the interval and draw the train
   one and a half of it behind, plus how late they come;
@@ -982,7 +991,9 @@ answer has the chat always and the voice while it relays it (its setting
   Opus bytes (none with the end alone). By UDP while the player's datagrams
   get through ("Positions by UDP"; the server takes `0x45DE` by UDP too),
   else TCP. What a player sends of the distance and the place is not
-  taken: the server puts its own on.
+  taken: the server puts its own on. Between peers of the protocol's
+  revision 6 the talk's number and the frames before this one follow
+  ("Voice at a poor link" below).
 
 The server decides who hears a talk and how loud, the listener mixes:
 
@@ -1074,7 +1085,8 @@ The server decides who hears a talk and how loud, the listener mixes:
   `radio_rectangle_circles`, net/voice.hpp);
 - at most 5 talks a listener at once (`voice_channels`): a new one beyond
   them is not sent him; one that ended or went quiet for 0.5 s frees its
-  place; at most 60 frames a second a speaker;
+  place; at most 60 frames a second a speaker, 100 at once (what a stalled
+  link held comes together);
 - a player gone out of reach while another talks gets the talk's end;
 - heard directly, not by radio (2026-12-06, the user's: the helper does
   not hear his own engineer through the radio): a player within 15 m of
@@ -1085,10 +1097,11 @@ The server decides who hears a talk and how loud, the listener mixes:
   by radio: he is nowhere in the world).
 
 On the listener's side (`ChatWindow`) each talk is a stream in the mixer
-(`AudioEngine::open_stream`): it waits for 60 ms of it before it plays and
-again whenever it runs dry, lost frames (UDP) are made up from the next
-one's correction data or by Opus's concealment, and the voice comes as the
-train radio gives it (`audio::RadioVoice`, the setting "As the train radio",
+(`AudioEngine::open_stream`): it waits for its reserve before it plays and
+again whenever it runs dry (60 ms, more on a poor link: below), lost frames
+(UDP) are made up from the next one's correction data or by Opus's
+concealment, and the voice comes as the train radio gives it
+(`audio::RadioVoice`, the setting "As the train radio",
 on by default): first down to 8 kHz and back (a low pass at 4 kHz, every
 sixth sample, straight lines back up, the low pass again: what lies above
 4 kHz folds back below it, the narrow line's grit; as the user's earlier
@@ -1160,12 +1173,90 @@ server sends the history once a connection.
 A test hook: `OPENRTS_VOICE_TONE=1` makes a player "talk" a 440 Hz tone 2 s
 in every 6 instead of its microphone on the radio (`=aloud`: aloud); the
 listeners log each talk heard ("voice: … talked 2.0 s (0 frames lost), at
-100%, signal 100%"; heard directly "voice: … talked aloud 2.3 s (0 frames
-lost), heard directly 0 m away"), the server each talk it relayed
+100%, signal 100%; 0 frames restored, reserve 60 ms"; heard directly
+"voice: … talked aloud 2.3 s (0 frames lost), heard directly 0 m away; …"),
+the server each talk it relayed
 ("voice: … talked 2.1 s, heard by 1"). Checked live 2026-12-06 on
 Kuban_RTS: Alice aloud and Carol on the radio where Bob stood: Bob heard
 both directly, the dispatcher Carol alone by radio, the records' table
 said "aloud" and "by radio".
+
+### Voice at a poor link (2026-12-27)
+
+At the event of 2026-12-26 the voice of players with 2 to 17 % of their
+datagrams lost came with holes, nearly all of one or two frames in a row,
+and a dispatcher's was missing whole stretches while his TCP stood (his
+console had the voice by TCP alone). And a hole found in the code, not met
+that evening: the server took a player's UDP for alive by his hellos, so
+with no way back to him the voice and the positions went nowhere. What was
+done:
+
+- **The frames before, again.** From the protocol's revision 6 a frame of
+  `openrts_voice` goes on after its Opus bytes: u8 the talk's number (the
+  sender's talks counted, wrapping), u8 how many repeats, each u8 how many
+  frames back it is, u16 length and its Opus bytes. By UDP a datagram has
+  the two frames before its own (`voice_repeats`): a loss of one or two in
+  a row, nearly all there were, is brought back by the next one that comes.
+  By TCP none are sent (the number alone). A talk's end is sent three times
+  by UDP, nothing after it would have it again. At 24 kbit/s a
+  datagram of the server's is some 220 bytes, 260 at most, of the 1200
+  allowed; at the frames' own bound (400 bytes each) the older repeat is
+  left out (`encode_voice`'s `largest`).
+- **Put together by their numbers** (`net::VoiceCollector`, at the server
+  for each speaker, at a listener for each he hears): a frame that came
+  twice is taken once, one that came only in a repeat takes its place
+  before the frame it came with, a late one of the talk before is dropped
+  by the talk's number. Without the number (an older openRTS) a new talk is
+  told by its start from 0, as before. (Until then a talk begun within half
+  a second of one whose end was lost was not heard till its numbers passed
+  the old one's.)
+- **The server repeats too** (`GameServer::send_voice`): it relays a frame
+  that came to it only as a repeat as any other, and to each listener of
+  revision 6 by UDP adds the two before it, so the speaker's losses and the
+  listener's are each brought back on their own way.
+- **The consoles' voice by UDP**, the selector's and the radio's: offered
+  after a console's login, with the same way back to TCP; the console's log
+  has "net: the voice by UDP" and "net: the voice by TCP (no UDP answer)".
+- **The way back** is told by the hello ("Positions by UDP" above): without
+  it the server's voice goes by TCP.
+- **The listener's reserve** (`audio::VoicePlayout`, one for the game and
+  openrts-arm, `include/openrts/audio/voice_playout.hpp`; each speaker his
+  own): how late a frame may come and still have its place. 60 ms, as until
+  then, on an even link; the first frame that comes later raises it, up to
+  240 ms (its lateness against the talk's earliest frame and 35 ms more,
+  in steps of 20 ms). A talk that is playing gets the longer reserve where
+  a frame is missing anyway (made up, and still waited for) and in the
+  speech's pauses. After 10 s without need of it, it goes down by 20 ms
+  every 5 s; that, and what a stalled link's burst left waiting (never over
+  a second), is played off in the pauses, every other quiet frame left out.
+  A speaker silent for a minute begins from 60 ms again.
+
+A peer of an older revision gets and sends the voice as before, byte for
+byte, and an older console no UDP; the server repeats an older player's
+frames to the newer ones all the same. "frames lost" in the logs and in
+`talks.csv` is what stayed lost, "frames restored" what the repeats brought.
+
+Checked by `openrts.voice_link` (the server between a talker and two
+listeners, their UDP spoiled as drawn: losses of one and, three in ten, of
+two in a row; no network) and `openrts.voice_playout` (the reserve on drawn
+arrivals). 60 s of a talk, 30 ms each way; the delay is from mouth to ear,
+the way in it; "before" is a peer of revision 5 with the listener of
+v0.79.0:
+
+| Datagrams lost | Frames lost before | now | Delay before | now |
+|---|---|---|---|---|
+| none | 0 | 0 | 120 ms | 120 ms |
+| 5 % to the server | 6.2 % | 0.17 % | 146 ms | 153 ms |
+| 5 % to the listener | 4.9 % | 0.10 % | 133 ms | 158 ms |
+| 10 % to the server | 10.2 % | 0.40 % | 145 ms | 160 ms |
+| 10 % to the listener | 10.7 % | 0.40 % | 142 ms | 159 ms |
+| 17 % to the server | 16.1 % | 0.90 % | 148 ms | 169 ms |
+| 17 % to the listener | 17.3 % | 1.53 % | 148 ms | 165 ms |
+| 17 % both ways, every tenth 30 ms late | 39.2 % | 2.73 % | 155 ms | 196 ms |
+
+What stays lost is three and more in a row. With no way back from the
+server the listener heard nothing before and hears every frame now, by TCP.
+Not measured yet: a real poor link, and a dispatcher's voice before by TCP.
 
 ### The radio call (2026-12-13, testers)
 
@@ -1691,13 +1782,16 @@ the old rules kicked them as silent or as flooding, often both.
   writes "TCP stuck" once and lets him go (timed out); his openRTS logs in
   again by itself. The client does the same from its side: no TCP bytes
   for 15 s while its datagrams come (`RtsConnection::Drop::tcp_stalled`).
+  Not a dispatcher's console, on either side: its voice alone goes by UDP
+  and openrts-arm does not log in again by itself; it waits its TCP out.
 - *The client's queue keeps the newest.* Each per-car value has its own key
   (sound values, car lights, car states: train and car; a train's position,
   doors, a train's sound message: the train; a player's place: one), so a
   stalled link holds one of each, not every one since the stall
   (`RtsConnection::queue_stats`: replaced, dropped). Sound triggers older
   than 5 s and voice older than 1 s are dropped
-  (`RtsConnection::set_expiry`). The server's queue to a player does the
+  (`RtsConnection::set_expiry`; openrts-arm's voice too since 2026-12-27).
+  The server's queue to a player does the
   same for a car's sound values, a train's sound message and a junction's
   state (the junctions are told again 40 every 0.25 s; a stalled player's
   queue holds one of each junction, not 160 a second).

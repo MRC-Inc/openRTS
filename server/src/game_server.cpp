@@ -158,12 +158,15 @@ constexpr double v2_burst_bytes = 32.0 * 1024.0 * 1024.0;
 // The chat (net/voice.hpp): at most chat_most lines a player in chat_window
 // s (more dropped), the last chat_kept to everyone kept for those who come
 // later. The voice: at most voice_most frames a second a speaker (50 is a
-// talk's); a talk whose frames stopped coming for voice_quiet s frees its
-// listeners' channel.
+// talk's), and voice_burst at once: what a stalled link held comes together
+// (until 2026-12-27 counted by the second, so of a dispatcher's second of
+// TCP retries only 10 frames came through); a talk whose frames stopped
+// coming for voice_quiet s frees its listeners' channel.
 constexpr double chat_window = 10.0;
 constexpr std::uint32_t chat_most = 8;
 constexpr std::size_t chat_kept = 30;
-constexpr std::uint32_t voice_most = 60;
+constexpr double voice_most = 60.0;
+constexpr double voice_burst = 100.0;
 constexpr double voice_quiet = 0.5;
 // A route by signals waits for its junctions this long at most (s).
 constexpr double waiting_route_limit = 600.0;
@@ -370,13 +373,18 @@ struct GameServer::User {
         return bucket_all < 0.0 || bucket_sound < 0.0 || bucket_bytes < 0.0;
     }
     // Chat and voice (net/voice.hpp): his chat lines in the last
-    // chat_window s; his voice frames this second; his talk now (its
-    // frames, the most who heard it at once); the talks he hears now (the
-    // speaker: when his last frame went), at most net::voice_channels.
+    // chat_window s; the voice frames he may send now (voice_most a second,
+    // voice_burst at once); his talks put together, their last frames for
+    // the datagrams after them, their number for the listeners; his talk now
+    // (its frames, the most who heard it at once); the talks he hears now
+    // (the speaker: when his last frame went), at most net::voice_channels.
     double chat_start{};
     std::uint32_t chat_count{};
-    double voice_start{};
-    std::uint32_t voice_count{};
+    double voice_at{};
+    double voice_left = voice_burst;
+    net::VoiceCollector voice_in;
+    net::VoiceHistory voice_said;
+    std::uint8_t voice_talk{};
     std::uint32_t talk_frames{}, talk_heard{};
     // The selector: who heard his last frame and when (a talk's end comes
     // after the button's own message: it goes to them).
@@ -2438,6 +2446,11 @@ void GameServer::login(const ConnectionId connection, const std::string& address
     user->heard = impl.now;
     user->tcp_heard = impl.now;
     user->udp_heard = -1.0e9;
+    // Another token for another connection (the old one may not be gone yet).
+    user->udp_token = 0;
+    // His openRTS counts its talks afresh.
+    user->voice_in = {};
+    user->voice_said.clear();
     user->bucket_all = -1.0;
     user->window_start = impl.now;
     user->window_all = user->window_sound = 0;
@@ -2484,6 +2497,7 @@ void GameServer::login(const ConnectionId connection, const std::string& address
         if (options_.voice && impl.recorder.on()) transport_.send(connection, recording_notice());
         // The dispatchers' radio zones (its own comes from it next).
         send_radio_zones(user);
+        offer_udp(*user);
         return;
     }
 
@@ -3194,17 +3208,9 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
     if (id == P(Package::openrts_voice)) {
         auto frame = net::decode_voice(body);
         if (!frame || !options_.voice || !(user->console || (user->playing && user->hears()))) return;
-        if (impl.now - user->voice_start >= 1.0) {
-            user->voice_start = impl.now;
-            user->voice_count = 0;
-        }
-        if (++user->voice_count > voice_most) return;
-        // A console on the selector: to the consoles in its talk, not on the radio.
-        if (frame->selector) {
-            if (user->console) relay_selector_voice(*user, std::move(*frame));
-            return;
-        }
-        relay_voice(*user, std::move(*frame));
+        // A player has no selector.
+        if (frame->selector && !user->console) return;
+        voice_came(*user, std::move(*frame));
         return;
     }
     // A dispatcher's radio zone (net/voice.hpp), from his console: kept,
@@ -4402,7 +4408,9 @@ void GameServer::tick(const double now) {
             }
             // TCP silent while his UDP comes: stuck in its retries (the
             // event of 2026-12-19: 119 s of it); a new connection is quicker.
-            if (now - user.tcp_heard > options_.tcp_stall_limit && now - user.udp_heard < udp_alive) {
+            // Not a console: its voice alone goes by UDP, and the АРМ does
+            // not log in again by itself.
+            if (!user.console && now - user.tcp_heard > options_.tcp_stall_limit && now - user.udp_heard < udp_alive) {
                 impl.note(trf("user %s: TCP stuck for %.0f s while UDP comes: the connection closed, his openRTS logs in again",
                               utf8(user.nick).c_str(), now - user.tcp_heard));
                 let_go(user.connection, true, net::v2::ByeReason::timed_out, tr("TCP stuck while UDP came: log in again"));
@@ -10260,7 +10268,10 @@ net::Bytes GameServer::hello_answer() const {
 }
 
 void GameServer::offer_udp(User& user) {
-    if (!options_.udp_positions || !user.openrts || user.console || !user.connection) return;
+    if (!options_.udp_positions || !user.connection) return;
+    // A dispatcher's console, for its voice alone, once it knows how (an
+    // older one leaves the offer).
+    if (user.console ? user.revision < net::v2::voice_repeats_revision : !user.openrts) return;
     const auto port = transport_.datagram_port();
     if (port == 0) return;
     if (user.udp_token == 0) {
@@ -10288,6 +10299,33 @@ void GameServer::chat_to_all(const net::ChatMessage& message) {
     else impl.note(trf("chat: %s: %s", utf8(message.from).c_str(), text.c_str()));
 }
 
+void GameServer::voice_came(User& speaker, net::VoiceFrame frame) {
+    auto& impl = *impl_;
+    speaker.voice_left = (std::min)(voice_burst, speaker.voice_left + (std::max)(0.0, impl.now - speaker.voice_at) * voice_most);
+    speaker.voice_at = impl.now;
+    for (auto& one : speaker.voice_in.take(std::move(frame), impl.now)) {
+        if (speaker.voice_left < 1.0) return;
+        speaker.voice_left -= 1.0;
+        if (one.begins) {
+            ++speaker.voice_talk;
+            speaker.voice_said.clear();
+            speaker.talk_frames = speaker.talk_heard = 0;
+        }
+        one.talk = speaker.voice_talk;
+        if (one.selector) relay_selector_voice(speaker, one);
+        else relay_voice(speaker, one);
+        speaker.voice_said.keep(one.sequence, one.opus);
+    }
+}
+
+void GameServer::send_voice(const User& to, const net::VoiceFrame& frame, std::vector<net::VoiceRepeat> before) {
+    const bool datagrams = options_.udp_positions && to.udp_token != 0;
+    net::send_voice(
+        frame, to.revision >= net::v2::voice_repeats_revision, std::move(before),
+        [&](const net::Bytes& body) { return datagrams && transport_.send_datagram(to.connection, framed(P(Package::openrts_voice), body)); },
+        [&](const net::Bytes& body) { transport_.send(to.connection, framed(P(Package::openrts_voice), body)); });
+}
+
 void GameServer::relay_voice(User& speaker, net::VoiceFrame frame) {
     auto& impl = *impl_;
     frame.speaker = speaker.id;
@@ -10297,6 +10335,7 @@ void GameServer::relay_voice(User& speaker, net::VoiceFrame frame) {
     frame.place.reset();
     // A dispatcher is nowhere in the world: he talks by radio alone.
     frame.aloud = frame.aloud && !speaker.console;
+    const auto before = speaker.voice_said.before(frame.sequence);
     std::uint32_t heard = 0;
     for (auto& [uid, other] : impl.users) {
         if (uid == speaker.id || !other.connection || !other.hears() || !(other.console || other.playing)) continue;
@@ -10314,6 +10353,7 @@ void GameServer::relay_voice(User& speaker, net::VoiceFrame frame) {
         std::erase_if(hearing, [&](const auto& h) { return impl.now - h.second > voice_quiet; });
         const auto it = hearing.find(speaker.id);
         auto sent = frame;
+        const bool begins = it == hearing.end(); // the talk, for him: nothing before it was his
         if (!level) {
             // Gone out of reach while he talked: the talk ends for this one.
             if (it == hearing.end()) continue;
@@ -10323,7 +10363,7 @@ void GameServer::relay_voice(User& speaker, net::VoiceFrame frame) {
         } else {
             // A listener mixes at most net::voice_channels talks: a new one
             // beyond them is not sent him.
-            if (it == hearing.end() && (frame.last || hearing.size() >= net::voice_channels)) continue;
+            if (begins && (frame.last || hearing.size() >= net::voice_channels)) continue;
             if (frame.last) hearing.erase(speaker.id);
             else hearing[speaker.id] = impl.now;
             sent.gain = level->gain;
@@ -10332,19 +10372,16 @@ void GameServer::relay_voice(User& speaker, net::VoiceFrame frame) {
             sent.place = place;
             ++heard;
         }
-        const auto bytes = framed(P(Package::openrts_voice), net::encode_voice(sent));
-        if (options_.udp_positions && other.udp_token != 0 && transport_.send_datagram(other.connection, bytes)) continue;
-        transport_.send(other.connection, bytes);
+        send_voice(other, sent, begins ? std::vector<net::VoiceRepeat>{} : before);
     }
     // Recorded as it came (ServerOptions::voice_records).
     if (impl.recorder.on()) {
         if (const auto failed = impl.recorder.frame(speaker.id, speaker.nick, speaker.console, frame.aloud, frame.sequence, frame.last,
-                                                    frame.opus, impl.now, time_, heard);
+                                                    frame.opus, impl.now, time_, heard, speaker.voice_talk, frame.restored);
             !failed.empty())
             impl.note(failed);
     }
-    // The log: each talk once, when it ends (a talk's frames count from 0).
-    if (frame.sequence == 0) speaker.talk_frames = speaker.talk_heard = 0;
+    // The log: each talk once, when it ends (counted from voice_came).
     ++speaker.talk_frames;
     speaker.talk_heard = (std::max)(speaker.talk_heard, heard);
     if (frame.last) {
@@ -10370,6 +10407,8 @@ void GameServer::relay_selector_voice(User& speaker, net::VoiceFrame frame) {
     // frame that ends it come when the button is already up (the console
     // sends on for a moment): to those who heard the talk, for voice_quiet s.
     auto listeners = selector_hears_ ? selector_hears_(speaker.id) : std::vector<std::uint32_t>{};
+    const auto heard_before = speaker.selector_heard;
+    const auto before = speaker.voice_said.before(frame.sequence);
     if (!listeners.empty()) {
         speaker.selector_heard = listeners;
         speaker.selector_at = impl.now;
@@ -10378,18 +10417,16 @@ void GameServer::relay_selector_voice(User& speaker, net::VoiceFrame frame) {
     }
     if (frame.last) speaker.selector_heard.clear();
     if (listeners.empty()) return;
-    const auto bytes = framed(P(Package::openrts_voice), net::encode_voice(frame));
     std::uint32_t heard = 0;
     for (const auto id : listeners) {
         const auto it = impl.users.find(id);
         if (it == impl.users.end() || id == speaker.id || !it->second.connection || !it->second.console) continue;
-        auto& other = it->second;
         ++heard;
-        if (options_.udp_positions && other.udp_token != 0 && transport_.send_datagram(other.connection, bytes)) continue;
-        transport_.send(other.connection, bytes);
+        // One who came into the talk with this frame: nothing said before it.
+        const bool begins = std::find(heard_before.begin(), heard_before.end(), id) == heard_before.end();
+        send_voice(it->second, frame, begins ? std::vector<net::VoiceRepeat>{} : before);
     }
     // The log: each talk once, when it ends. Not its words: the selector is not recorded.
-    if (frame.sequence == 0) speaker.talk_frames = speaker.talk_heard = 0;
     ++speaker.talk_frames;
     speaker.talk_heard = (std::max)(speaker.talk_heard, heard);
     if (frame.last) {

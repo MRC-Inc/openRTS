@@ -471,9 +471,11 @@ void train_sound() {
           "revision 4, train_sound");
     // Revision 5 (2026-12-25): console_place's loads (net/play.hpp); a peer
     // of revision 4 and one of 5 agree on 4, and the loads stay at home.
-    check(revision == 5 && place_loads_revision == 5 && common_revision(1, 4, oldest_revision, revision) == 4u &&
+    check(place_loads_revision == 5 && common_revision(1, 4, oldest_revision, revision) == 4u &&
               common_revision(1, 5, oldest_revision, revision) == 5u,
           "revision 5, console_place's loads");
+    // The voice at a poor link (net/voice.hpp): with a v0.79.0 on 5, as before.
+    check(revision == 6 && voice_repeats_revision == 6 && common_revision(1, 6, oldest_revision, revision) == 6u, "revision 6, the voice's repeats");
     TrainSound m{.train = 12, .version = 3};
     m.cars.push_back({.car = 0, .vars = {1.0f, -2.5f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f}, .travelled = 1234.5f});
     m.cars.push_back({.car = 12, .slot = 4, .vars = {}, .travelled = 0.0f, .volume = 0.5f});

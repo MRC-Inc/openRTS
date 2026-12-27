@@ -352,10 +352,7 @@ void NetSession::send_chat(const net::ChatMessage& message) {
 }
 
 void NetSession::send_voice(const net::VoiceFrame& frame) {
-    if (!connection_ || !voice_server()) return;
-    const auto body = net::encode_voice(frame);
-    if (connection_->datagrams_live() && connection_->send_datagram(net::id(net::Package::openrts_voice), body)) return;
-    connection_->send(net::id(net::Package::openrts_voice), body);
+    if (connection_ && voice_server()) connection_->send_voice(frame);
 }
 
 void NetSession::send_radio_call() {
@@ -790,7 +787,9 @@ void NetSession::update(simulation::TrackNetwork& network, simulation::SignalSys
     if (connection_) {
         if (const bool live = connection_->datagrams_live(); live != udp_live_) {
             udp_live_ = live;
-            std::cout << (live ? tr("net: positions by UDP") : tr("net: positions by TCP (no UDP answer)")) << std::endl;
+            // Of a dispatcher's console the voice alone goes so.
+            if (console_) std::cout << (live ? tr("net: the voice by UDP") : tr("net: the voice by TCP (no UDP answer)")) << std::endl;
+            else std::cout << (live ? tr("net: positions by UDP") : tr("net: positions by TCP (no UDP answer)")) << std::endl;
         }
         for (const auto& package : connection_->receive()) {
             ++received_[package.id];

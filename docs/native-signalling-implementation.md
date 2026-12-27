@@ -1898,7 +1898,9 @@ testers: «туда же и селекторная связь»). On a server th
 voice the words on the selector go by the game's own voice path, not a
 new one: the microphone, Opus at 48 kHz in 20 ms frames
 (`audio/voice.hpp`), the package `openrts_voice` (`0x45DE`, net.md) by
-UDP when the connection has it, a leveller at the listener.
+UDP when the connection has it (a console's since 2026-12-27; lost frames
+brought back and the reserve on a poor link: net.md, "Voice at a poor
+link"), a leveller at the listener.
 
 - *Who hears whom* is the selector's model's to say, not the radio's:
   `LocalSession::listeners()` (the button held in the ДНЦ's channel:
@@ -1916,8 +1918,8 @@ UDP when the connection has it, a leveller at the listener.
   the others' talks play through the bells' mixer, at most five at
   once. While one's own button is held the others are not heard (a
   selector's loudspeaker is off under the pedal; no howl from one's own
-  speakers either). A talk whose frames stop ends by itself in half a
-  second.
+  speakers either). A talk whose frames stop plays out in half a second
+  and ends by itself in two (2026-12-27: a stalled link's talk goes on).
 - *«Вид»*, beside the sound's lines: «Громкость голосов селектора: N %»
   (0 to 200), «Микрофон: …» with the microphones found and «тот, что
   выбран в системе», «Громкость микрофона: N %» (0 to 300), «Найти

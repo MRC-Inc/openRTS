@@ -1201,6 +1201,18 @@ openrts_configure_target(openrts_speaker_filter_test)
 target_link_libraries(openrts_speaker_filter_test PRIVATE openrts_audio)
 add_test(NAME openrts.speaker_filter COMMAND openrts_speaker_filter_test)
 
+# The voice at a poor link: the listener's reserve on drawn arrivals; the
+# server and its listeners through a spoiled UDP, no network.
+add_executable(openrts_voice_playout_test voice_playout_test.cpp)
+openrts_configure_target(openrts_voice_playout_test)
+target_link_libraries(openrts_voice_playout_test PRIVATE openrts_audio)
+add_test(NAME openrts.voice_playout COMMAND openrts_voice_playout_test)
+
+add_executable(openrts_voice_link_test voice_link_test.cpp)
+openrts_configure_target(openrts_voice_link_test)
+target_link_libraries(openrts_voice_link_test PRIVATE openrts_server openrts_net openrts_audio)
+add_test(NAME openrts.voice_link COMMAND openrts_voice_link_test)
+
 add_executable(openrts_discord_presence_test discord_presence_test.cpp)
 openrts_configure_target(openrts_discord_presence_test)
 target_link_libraries(openrts_discord_presence_test PRIVATE openrts_platform)

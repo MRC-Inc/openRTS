@@ -49,7 +49,11 @@ namespace openrts::net::v2 {
 // go several in one message (Junctions), another player's place without
 // his name once he was told it (PlayerAt); the client's connection hands
 // both on as the packages they stand for, an older peer gets those.
-inline constexpr std::uint32_t revision = 5;
+// Revision 6 (2026-12-27): the voice at a poor link (net/voice.hpp): a frame
+// has its talk's number and by UDP the two frames before it again, and a
+// dispatcher's console has its voice by UDP too; an older peer gets the
+// voice as before.
+inline constexpr std::uint32_t revision = 6;
 inline constexpr std::uint32_t oldest_revision = 1;
 // The revision from which the server alone couples and cuts trains.
 inline constexpr std::uint32_t structure_by_server_revision = 2;
@@ -68,6 +72,10 @@ inline constexpr std::uint32_t car_destinations_revision = 5;
 // The revision from which the switches told again cross several in one
 // (Junctions) and another player's place without his name (PlayerAt).
 inline constexpr std::uint32_t compact_revision = 5;
+// The revision from which a voice frame has its talk's number and, by UDP,
+// the frames before it again, and a dispatcher's console is offered UDP for
+// its voice (net/voice.hpp).
+inline constexpr std::uint32_t voice_repeats_revision = 6;
 
 enum class MessageType : std::uint32_t {
     hello = 1,   // client -> server, first

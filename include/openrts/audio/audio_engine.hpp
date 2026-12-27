@@ -172,6 +172,8 @@ public:
     // false: no room (more than two seconds behind): the samples are dropped.
     bool push_stream(StreamId stream, const float* samples, std::size_t count);
     void end_stream(StreamId stream, bool ending);
+    // Whether it plays now, not waiting for its `prime`.
+    [[nodiscard]] bool stream_playing(StreamId stream) const;
     void set_stream_volume(StreamId stream, float volume);
     // Its category in the mixer: voice_general until set.
     void set_stream_category(StreamId stream, SoundCategory category);

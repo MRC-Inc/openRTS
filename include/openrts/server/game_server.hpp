@@ -1227,10 +1227,17 @@ private:
     // A helper's train gone or given to another: his help ends.
     void check_helpers();
     std::unique_ptr<Impl> impl_;
-    // The positions by UDP offered to an openRTS player (ServerOptions::udp_positions).
+    // The positions by UDP offered to an openRTS player, the voice by it to
+    // him and to a dispatcher's console (ServerOptions::udp_positions).
     void offer_udp(User& user);
     // A chat line to everyone who takes the chat, kept for those who come later.
     void chat_to_all(const net::ChatMessage& message);
+    // A voice frame that came: what it brings of the talk, each frame once
+    // (its own, and those it repeats that were lost), relayed.
+    void voice_came(User& speaker, net::VoiceFrame frame);
+    // A frame to one who hears it (net::send_voice): by UDP with the frames
+    // before it while his gets through, else by TCP.
+    void send_voice(const User& to, const net::VoiceFrame& frame, std::vector<net::VoiceRepeat> before);
     // A player's or dispatcher's voice frame to those who hear him.
     void relay_voice(User& speaker, net::VoiceFrame frame);
     // A console's frame on the selector to those in its talk (set_selector_hears).

@@ -345,6 +345,16 @@ user's PC).
    5; the place of a standing train the server steps every 15 s, the whole
    looks of the trains it runs every 30 s, for every openRTS player. Who
    gets the trains' detail (interest management) stays put off, below.
+
+   **Revision 6** (2026-12-27): the voice at a poor link (`net.md`, "Voice
+   at a poor link"). A voice frame (`0x45DE`, carried as before, not a
+   message of its own) has the talk's number and by UDP the two frames
+   before it after its Opus bytes, and a dispatcher's console is offered
+   UDP for its voice. Sent only to a peer of revision 6; an older one gets
+   the frame as it was and an older console no offer. A server of revision
+   5 or older gets and sends the older form too. The hello's word on
+   whether the server's datagrams come back is the datagrams' own, after
+   the token where an older peer does not read, and needs no revision.
 3. All motion on the server: the driver's client sends its hands, moves
    them at once and draws its own train smoothly from the server's state;
    couplings, contacts, nobody's cars and handovers on the server (6–8). It

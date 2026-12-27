@@ -233,7 +233,7 @@ public:
     // The server records the talks (its hello; a console hears it in the chat).
     [[nodiscard]] bool voice_recorded() const noexcept { return voice_recorded_; }
     void send_chat(const net::ChatMessage& message);
-    // By UDP while the datagrams get through, else TCP.
+    // By UDP while the datagrams get through, else TCP (RtsConnection::send_voice).
     void send_voice(const net::VoiceFrame& frame);
     // What came since the last take (the chat's lines, the talks' frames).
     [[nodiscard]] std::vector<net::ChatMessage> take_chat() { return std::exchange(chat_in_, {}); }

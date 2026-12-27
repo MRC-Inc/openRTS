@@ -16,6 +16,7 @@
 #include <thread>
 
 #include <openrts/net/connection.hpp>
+#include <openrts/net/datagram.hpp>
 #include <openrts/net/packages.hpp>
 #include <openrts/net/play.hpp>
 #include <openrts/net/snapshot.hpp>
@@ -840,6 +841,31 @@ void chat_and_voice() {
     auto short_voice = encode_voice(f);
     short_voice.pop_back();
     check(!decode_voice(short_voice), "a voice frame cut short: none");
+    // Revision 6 (2026-12-27): the talk's number, the frames before it again.
+    auto repeated = f;
+    repeated.talk = std::uint8_t{200};
+    repeated.repeats = {{2, Bytes{9, 9}}, {1, Bytes{8}}};
+    const auto longer_voice = encode_voice(repeated);
+    check(decode_voice(longer_voice) == repeated, "voice with its talk's number and two repeats: round trip");
+    check(longer_voice.size() > encode_voice(f).size() && std::equal(longer_voice.begin(), longer_voice.begin() + static_cast<std::ptrdiff_t>(encode_voice(f).size()), encode_voice(f).begin()),
+          "the older form first, the rest after it (an older openRTS reads no further)");
+    bool cut_refused = true;
+    for (std::size_t n = encode_voice(f).size() + 1; n < longer_voice.size(); ++n) cut_refused = cut_refused && !decode_voice(ByteView(longer_voice.data(), n));
+    check(cut_refused, "the repeats cut short: none");
+    const auto nearer = decode_voice(encode_voice(repeated, longer_voice.size() - 1));
+    check(nearer && nearer->repeats.size() == 1 && nearer->repeats[0].back == 1, "too long: the older repeat left out");
+    // The hello's word on the way back (net/datagram.hpp).
+    DatagramPath path;
+    const auto hello = [&](const Bytes& bytes, const double now) { path.came(*read_datagram(bytes), now); };
+    check(!path.open(0.0), "UDP: nothing came, not open");
+    hello(make_datagram(DatagramKind::hello, 5), 1.0);
+    check(path.open(3.9) && !path.open(4.1), "an older openRTS's hello: open for 3 s, as before");
+    hello(make_hello(5, false), 5.0);
+    check(!path.open(5.0), "a hello that hears nothing: not open");
+    hello(make_datagram(DatagramKind::package, 5), 5.1);
+    check(!path.open(5.1), "... nor by a package after it");
+    hello(make_hello(5, true), 5.2);
+    check(path.open(5.2), "a hello that hears: open");
     // A dispatcher's radio zone (2026-12-12): circles round trip, their
     // radius kept within its bounds; a place in one, across a tile's edge.
     const RadioZone zone{.circles = {{.tile_x = -3, .tile_z = 7, .x = 2000.0f, .z = 100.0f, .radius = 3000.0f},

@@ -623,6 +623,11 @@ bool AudioEngine::push_stream(const StreamId id, const float* samples, const std
     return true;
 }
 
+bool AudioEngine::stream_playing(const StreamId id) const {
+    const auto it = impl_->streams.find(id);
+    return it != impl_->streams.end() && it->second->playing;
+}
+
 void AudioEngine::end_stream(const StreamId id, const bool ending) {
     if (const auto it = impl_->streams.find(id); it != impl_->streams.end()) it->second->ending = ending;
 }

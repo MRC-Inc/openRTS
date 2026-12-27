@@ -116,6 +116,10 @@ struct VoicePacket {
     std::uint16_t sequence = 0; // by talk, from 0
     bool last = false;          // the talk ends with it (no Opus then)
     std::vector<std::uint8_t> opus;
+    // As it came (net::VoiceCollector: each frame once): the first of a
+    // talk; brought back by a datagram after it.
+    bool begins = false;
+    bool restored = false;
 };
 
 // What the console's sound can do on the selector, for the menu and the selector's window.
